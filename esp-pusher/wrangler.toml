@@ -1,0 +1,61 @@
+# esp-pusher Cloudflare Worker (free plan compatible)
+name = "esp-pusher"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# Phone flasher PWA (static files in ./public, served at /)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Build + flash state (SQLite-backed Durable Object = allowed on the free plan)
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# Firmware binaries and build logs are stored in the Durable Object's SQLite storage by default
+# (free plan, no payment method). To use R2 instead, enable R2 in the dashboard, create the bucket
+# (npx wrangler r2 bucket create esp-pusher-builds) and uncomment:
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "esp-pusher-builds"
+
+# Every 10 min: poll running Kaggle builds, time out stuck ones, delete old kernels/objects
+[triggers]
+crons = ["*/10 * * * *"]
+
+# The kernel source is embedded as text
+[[rules]]
+type = "Text"
+globs = ["**/*.py"]
+fallthrough = true
+
+[vars]
+# "kaggle" = real builds, "mock" = skip Kaggle and produce dummy binaries
+BUILD_MODE = "kaggle"
+# Mark a build failed if no result after this many minutes
+BUILD_TIMEOUT_MIN = "45"
+# Delete builds (R2 objects + records) older than this; the newest 5 are always kept
+RETENTION_DAYS = "7"
+# Delete the Kaggle kernel this many hours after its build finished (0 = right away)
+KERNEL_RETENTION_HOURS = "24"
+# PlatformIO version installed in the Kaggle kernel
+PLATFORMIO_VERSION = "6.2.0"
+# Kaggle dataset with the PlatformIO toolchain cache (scripts/build_cache.sh makes it).
+# Empty = <KAGGLE_USERNAME>/esp-pusher-cache, "off" = always cold builds.
+PIO_CACHE_DATASET = ""
+# Optional: public base URL the Kaggle kernel uploads to. Empty = derived from the request URL.
+PUBLIC_URL = ""
+
+# Secrets (set with `wrangler secret put NAME`, never put them here):
+#   MCP_TOKEN            - Claude connector token
+#   PHONE_TOKEN          - phone PWA token
+#   UPLOAD_TOKEN_SECRET  - HMAC key for one-time per-build upload tokens
+#   KAGGLE_USERNAME      - Kaggle username
+#   KAGGLE_KEY           - Kaggle API token (KGAT_... new style or legacy 32-hex key)

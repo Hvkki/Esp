@@ -1,0 +1,14 @@
+{
+  "name": "esp-pusher flasher",
+  "short_name": "esp-pusher",
+  "description": "Flash ESP32-S3 builds queued by Claude over USB OTG",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

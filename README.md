@@ -24,6 +24,7 @@
 | `docs/calc/lv_bridge.py` | детальний розбір LV-моста: провідникові з ітерацією по Tj, ZVS, Miller, мертвий час |
 | `docs/calc/audit.py`, `sim.py`, `audit2.py` | історія аудиту, включно з виправленнями власних помилок |
 | `firmware/` | скелет прошивки ESP-IDF: MCPWM phase-shift + вікна SR + обвідна + апаратний захист |
+| `esp-pusher/` | окремий інструмент: хмарна збірка PlatformIO (Kaggle) + прошивка ESP32-S3 з Android-телефона через OTG, керування з Claude (MCP) — див. `esp-pusher/README.md` |
 
 Запуск розрахунків: `python3 docs/calc/verify_all.py` (потрібен лише Python 3, без залежностей).
 

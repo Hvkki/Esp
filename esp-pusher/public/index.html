@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="referrer" content="no-referrer">
+<title>esp-pusher</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --text: #0f172a; --muted: #5b6577; --line: #e3e7ef;
+    --accent: #2563eb; --accent-text: #ffffff; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+    --ok-bg: #dcfce7; --warn-bg: #fef3c7; --bad-bg: #fee2e2; --info-bg: #dbeafe; --mono-bg: #0b1220; --mono-text: #d7e1f2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1020; --card: #141a2e; --text: #e6eaf3; --muted: #9aa4b8; --line: #263049;
+      --accent: #3b82f6; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171;
+      --ok-bg: #11301f; --warn-bg: #3a2c0b; --bad-bg: #3b1416; --info-bg: #13274d; --mono-bg: #070b16;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  main { max-width: 640px; margin: 0 auto; padding: 12px 16px 48px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 0 12px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: -0.01em; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--line); color: var(--muted); white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 0 0 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .card.request { border: 2px solid var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.big { width: 100%; font-size: 19px; min-height: 56px; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.small { min-height: 34px; padding: 5px 10px; font-size: 14px; }
+  input[type=text], input[type=password] { font: inherit; width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .muted { color: var(--muted); font-size: 14px; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
+  .term { background: var(--mono-bg); color: var(--mono-text); border-radius: 10px; padding: 10px; height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-all; margin-top: 8px; }
+  .term.short { height: 140px; }
+  .bar { height: 12px; background: var(--line); border-radius: 6px; overflow: hidden; margin: 10px 0 6px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  .msg { padding: 10px 12px; border-radius: 10px; font-size: 14px; margin: 8px 0 0; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); } .msg.bad { background: var(--bad-bg); color: var(--bad); } .msg.warn { background: var(--warn-bg); color: var(--warn); } .msg.info { background: var(--info-bg); }
+  ul.builds { list-style: none; margin: 0; padding: 0; }
+  ul.builds li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  ul.builds li:first-child { border-top: 0; }
+  .state { font-size: 12px; font-weight: 600; padding: 2px 7px; border-radius: 6px; }
+  .state.succeeded { background: var(--ok-bg); color: var(--ok); } .state.failed { background: var(--bad-bg); color: var(--bad); }
+  .state.running, .state.queued { background: var(--info-bg); color: var(--accent); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
+  details ol, details ul { padding-left: 20px; margin: 6px 0; font-size: 14px; }
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); width: min(96vw, 640px); padding: 14px; }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>esp-pusher</h1>
+    <span id="srvPill" class="pill">server…</span>
+    <span id="boardPill" class="pill">no board</span>
+  </header>
+
+  <!-- Pairing -->
+  <section id="pairCard" class="card hidden">
+    <h2>Pair this phone</h2>
+    <p class="muted">Open the pairing link you got during setup (it looks like <span class="mono">…/#pair=…</span>). It saves the phone token on this device only.</p>
+    <details><summary>Or enter the phone token by hand</summary>
+      <div class="row" style="margin-top:8px"><input id="tokenInput" type="password" class="grow" placeholder="PHONE_TOKEN" autocomplete="off"><button id="tokenSave" class="primary">Save</button></div>
+    </details>
+  </section>
+
+  <!-- Compat warning -->
+  <section id="compatCard" class="card hidden"><div id="compatMsg" class="msg bad"></div></section>
+
+  <!-- Pending flash request -->
+  <section id="reqCard" class="card request hidden">
+    <h2 id="reqTitle">Flash request</h2>
+    <div id="reqInfo"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="flashBtn" class="primary big">Flash</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="declineBtn" class="grow danger">Dismiss</button>
+    </div>
+    <p class="muted" style="margin:10px 0 0">Nothing is written until you tap Flash. If connecting fails: hold <b>BOOT</b>, plug the board in (or tap RESET), release BOOT, then try again.</p>
+  </section>
+
+  <!-- Progress -->
+  <section id="progCard" class="card hidden">
+    <h2>Flashing</h2>
+    <div id="progStage">Starting…</div>
+    <div class="bar"><div id="progBar"></div></div>
+    <div id="progResult"></div>
+    <div id="flashLog" class="term short mono"></div>
+  </section>
+
+  <!-- Board -->
+  <section class="card">
+    <h2>Board</h2>
+    <div class="row">
+      <div class="grow" id="portInfo">No board selected.</div>
+      <button id="connectBtn">Select board</button>
+    </div>
+    <div id="apiInfo" class="muted" style="margin-top:6px"></div>
+  </section>
+
+  <!-- Serial monitor -->
+  <section class="card">
+    <h2>Serial monitor</h2>
+    <div class="row">
+      <button id="monBtn">Open monitor</button>
+      <button id="monClear" class="small">Clear</button>
+      <span class="grow"></span>
+      <label class="check"><input id="streamChk" type="checkbox" checked> send to Claude</label>
+    </div>
+    <div id="monitor" class="term mono"></div>
+  </section>
+
+  <!-- Builds -->
+  <section class="card">
+    <h2>Builds</h2>
+    <ul id="builds" class="builds"><li class="muted">Loading…</li></ul>
+  </section>
+
+  <!-- Help -->
+  <section class="card">
+    <h2>Help</h2>
+    <details><summary>Board won't connect / "Failed to connect"</summary>
+      <ol>
+        <li>Use a USB-C OTG adapter or a USB-C to USB-C <b>data</b> cable (charge-only cables don't work).</li>
+        <li>Plug into the board's <b>USB</b> port (native USB, GPIO19/20), not the <b>UART</b>/<b>COM</b> port, unless you have a CH340 board.</li>
+        <li>Download mode by hand: hold <b>BOOT</b> (GPIO0), plug the cable in or tap <b>RESET</b>, release <b>BOOT</b>. Then tap <b>Select board</b> again: the port can change after a reset.</li>
+        <li>After a manual-download-mode flash the chip may stay in the bootloader: tap <b>RESET</b> on the board once.</li>
+        <li>If Android asks which app should open the USB device, choose Chrome (or dismiss it).</li>
+      </ol>
+    </details>
+    <details><summary>About this page</summary>
+      <ul>
+        <li>Flashing uses <span class="mono">esptool-js 0.7.1</span> over Web Serial (or WebUSB on older Chrome).</li>
+        <li>Offsets: bootloader 0x0, partitions 0x8000, boot_app0 0xe000, firmware 0x10000.</li>
+        <li>Mock builds are dry runs: the phone connects and identifies the chip but writes nothing.</li>
+        <li>Keep this page open and the screen on: the server can only reach the phone while the page is open.</li>
+      </ul>
+      <button id="unpairBtn" class="small danger">Forget phone token</button>
+    </details>
+  </section>
+</main>
+
+<dialog id="logDlg">
+  <div class="row"><b class="grow" id="logTitle">Build log</b><button id="logClose" class="small">Close</button></div>
+  <div id="logText" class="term mono" style="height:60vh"></div>
+</dialog>
+
+<script type="module">
+const ESPTOOL = "https://esm.sh/esptool-js@0.7.1";
+const POLYFILL = "https://esm.sh/web-serial-polyfill@1.0.15";
+const USB_VENDORS = [0x303a /* Espressif native USB */, 0x1a86 /* WCH CH340/CH343 */, 0x10c4 /* SiLabs CP210x */, 0x0403 /* FTDI */];
+const POLL_VISIBLE_MS = 4000, POLL_HIDDEN_MS = 15000;
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+
+// ── pairing ──────────────────────────────────────────────
+const m = /(?:^|[#&])pair=([^&]+)/.exec(location.hash);
+if (m) { store.set("phoneToken", decodeURIComponent(m[1])); history.replaceState(null, "", location.pathname); }
+// Pairing link tapped while the page is already open = same-document hash change, no reload.
+addEventListener("hashchange", () => {
+  const h = /(?:^|[#&])pair=([^&]+)/.exec(location.hash);
+  if (h) { store.set("phoneToken", decodeURIComponent(h[1])); history.replaceState(null, "", location.pathname); location.reload(); }
+});
+let token = store.get("phoneToken");
+$("tokenSave").onclick = () => { const v = $("tokenInput").value.trim(); if (v) { store.set("phoneToken", v); location.reload(); } };
+$("unpairBtn").onclick = () => { if (confirm("Forget the phone token on this device?")) { store.set("phoneToken", null); location.reload(); } };
+
+async function api(path, opts = {}) {
+  const res = await fetch("/api/phone/" + path, {
+    method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
+    headers: { authorization: "Bearer " + token, ...(opts.raw ? { "content-type": "text/plain" } : { "content-type": "application/json" }) },
+    body: opts.body === undefined ? undefined : (opts.raw ? opts.body : JSON.stringify(opts.body)),
+    cache: "no-store",
+  });
+  if (opts.binary) { if (!res.ok) throw new Error(`download failed (${res.status})`); return new Uint8Array(await res.arrayBuffer()); }
+  if (opts.text) { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.text(); }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { setPill("srvPill", "bad token", "bad"); $("pairCard").classList.remove("hidden"); throw new Error("phone token rejected: open the pairing link again"); }
+  if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function setPill(id, text, cls) { const p = $(id); p.textContent = text; p.className = "pill" + (cls ? " " + cls : ""); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function kb(n) { return n == null ? "" : n > 1048576 ? (n / 1048576).toFixed(2) + " MB" : Math.round(n / 1024) + " KB"; }
+function since(ts) { const s = Math.round((Date.now() - ts) / 1000); return s < 60 ? s + "s ago" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; }
+
+// ── capability check ─────────────────────────────────────
+const hasSerial = "serial" in navigator, hasUsb = "usb" in navigator;
+$("apiInfo").textContent = hasSerial ? "Using Web Serial." : hasUsb ? "Web Serial not available: using WebUSB (works with the ESP32-S3 native USB port and CH340 adapters)." : "";
+if (!hasSerial && !hasUsb) {
+  $("compatCard").classList.remove("hidden");
+  $("compatMsg").textContent = "This browser can't talk to USB devices. Use Google Chrome on Android (not Firefox, Samsung Internet or an in-app browser), opened over https.";
+}
+
+// ── port handling ────────────────────────────────────────
+let port = null, portLabel = "";
+let esptoolMod = null;
+async function esptool() { return esptoolMod ??= await import(ESPTOOL); }
+
+function describe(p) {
+  const i = p?.getInfo?.() || {};
+  const vid = i.usbVendorId, pid = i.usbProductId;
+  const hex = (n) => n == null ? "?" : n.toString(16).padStart(4, "0");
+  let kind = vid === 0x303a ? (pid === 0x1001 ? "ESP32-S3 native USB (USB-Serial/JTAG)" : "Espressif USB") : vid === 0x1a86 ? "CH340 USB-UART" : vid === 0x10c4 ? "CP210x USB-UART" : vid === 0x0403 ? "FTDI USB-UART" : "USB serial";
+  return `${kind} ${hex(vid)}:${hex(pid)}`;
+}
+
+async function wrapUsbDevice(dev) {
+  if (dev.vendorId === 0x1a86) { const { WebUSBSerialPort } = await esptool(); return new WebUSBSerialPort(dev).asSerialPort(); }
+  const { SerialPort } = await import(POLYFILL);
+  return new SerialPort(dev);
+}
+
+async function pickPort(interactive) {
+  if (hasSerial) {
+    if (interactive) return navigator.serial.requestPort({ filters: USB_VENDORS.map((v) => ({ usbVendorId: v })) });
+    const ports = await navigator.serial.getPorts();
+    return ports.find((p) => USB_VENDORS.includes(p.getInfo?.().usbVendorId)) || ports[0] || null;
+  }
+  if (hasUsb) {
+    let dev;
+    if (interactive) dev = await navigator.usb.requestDevice({ filters: USB_VENDORS.map((v) => ({ vendorId: v })) });
+    else dev = (await navigator.usb.getDevices()).find((d) => USB_VENDORS.includes(d.vendorId));
+    return dev ? wrapUsbDevice(dev) : null;
+  }
+  throw new Error("no Web Serial / WebUSB in this browser");
+}
+
+async function setPort(p) {
+  port = p; portLabel = p ? describe(p) : "";
+  $("portInfo").textContent = p ? portLabel : "No board selected.";
+  setPill("boardPill", p ? "board" : "no board", p ? "ok" : "");
+  pollSoon();
+}
+
+$("connectBtn").onclick = async () => {
+  try { await stopMonitor(); await setPort(await pickPort(true)); }
+  catch (e) { if (!/No port selected|No device selected|cancel/i.test(e.message)) alert(e.message); }
+};
+
+if (hasSerial) {
+  navigator.serial.addEventListener("connect", async (ev) => { if (!port) await setPort(ev.target); if (wantMonitor && !monitorOpen) startMonitor().catch(() => {}); });
+  navigator.serial.addEventListener("disconnect", (ev) => { if (ev.target === port) { setPort(null); } });
+}
+if (hasUsb) navigator.usb.addEventListener("disconnect", () => { if (!hasSerial) setPort(null); });
+
+// ── serial monitor ───────────────────────────────────────
+let monitorOpen = false, wantMonitor = false, reader = null, monLines = [""], sendBuf = "", monPort = null;
+const MAX_MON_LINES = 600;
+function monWrite(text) {
+  const parts = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  monLines[monLines.length - 1] += parts[0];
+  for (let i = 1; i < parts.length; i++) monLines.push(parts[i]);
+  if (monLines.length > MAX_MON_LINES) monLines = monLines.slice(-MAX_MON_LINES);
+  const el = $("monitor"); const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  el.textContent = monLines.join("\n");
+  if (atBottom) el.scrollTop = el.scrollHeight;
+  if ($("streamChk").checked) sendBuf += text;
+}
+setInterval(async () => {
+  if (!sendBuf || !token) return;
+  const chunk = sendBuf.slice(-16000); sendBuf = "";
+  try { await api("serial", { body: chunk, raw: true }); } catch {}
+}, 2500);
+
+async function startMonitor() {
+  if (monitorOpen) return;
+  if (!port) port = await pickPort(false);
+  if (!port) { await setPort(await pickPort(true)); }
+  wantMonitor = true;
+  monPort = port;
+  try { await monPort.open({ baudRate: 115200 }); }
+  catch (e) { if (!/already open/i.test(e.message)) throw e; }
+  // Clear DTR/RTS so the board isn't held in reset (matters for UART bridges).
+  try { await monPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
+  monitorOpen = true; $("monBtn").textContent = "Close monitor"; pollSoon();
+  (async () => {
+    const dec = new TextDecoder();
+    try {
+      while (monitorOpen && monPort.readable) {
+        reader = monPort.readable.getReader();
+        try {
+          for (;;) { const { value, done } = await reader.read(); if (done) break; if (value) monWrite(dec.decode(value, { stream: true })); }
+        } finally { try { reader.releaseLock(); } catch {} reader = null; }
+      }
+    } catch (e) {
+      monWrite(`\n[monitor: ${e.message}]\n`);
+    } finally {
+      try { await monPort.close(); } catch {}
+      monitorOpen = false; $("monBtn").textContent = "Open monitor"; pollSoon();
+      if (wantMonitor) setTimeout(reopenMonitor, 1000); // device reset/re-enumerated: try to come back
+    }
+  })();
+}
+async function stopMonitor() {
+  wantMonitor = false;
+  if (!monitorOpen) return;
+  monitorOpen = false;
+  try { await reader?.cancel(); } catch {}
+  for (let i = 0; i < 20 && (reader || monPort?.readable?.locked); i++) await new Promise((r) => setTimeout(r, 50));
+  try { await monPort?.close(); } catch {}
+  $("monBtn").textContent = "Open monitor"; pollSoon();
+}
+async function reopenMonitor(tries = 15) {
+  if (!wantMonitor || monitorOpen) return;
+  try { const p = await pickPort(false); if (p) { await setPort(p); await startMonitor(); return; } } catch {}
+  if (tries > 0) setTimeout(() => reopenMonitor(tries - 1), 1000);
+  else monWrite("\n[monitor: board did not come back; tap Open monitor or Select board]\n");
+}
+$("monBtn").onclick = async () => { try { monitorOpen ? await stopMonitor() : await startMonitor(); } catch (e) { alert("Monitor: " + e.message); } };
+$("monClear").onclick = async () => { monLines = [""]; $("monitor").textContent = ""; try { await api("serial", { method: "DELETE" }); } catch {} };
+
+// ── flashing ─────────────────────────────────────────────
+let currentJob = null, flashing = false, wakeLock = null;
+const flog = [];
+function flashLog(line) {
+  flog.push(line); if (flog.length > 300) flog.shift();
+  const el = $("flashLog"); el.textContent = flog.join("\n"); el.scrollTop = el.scrollHeight;
+}
+function progress(stage, pct) {
+  $("progStage").textContent = stage; if (pct != null) $("progBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+
+async function runFlash(job) {
+  if (flashing) return;
+  flashing = true; flog.length = 0; $("progResult").innerHTML = "";
+  $("reqCard").classList.add("hidden"); $("progCard").classList.remove("hidden");
+  progress("Waiting for board…", 0);
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  let pending = [], lastSent = 0, lastPct = 0, lastStage = "";
+  const report = async (force, extra = {}) => {
+    if (!force && Date.now() - lastSent < 1500) return;
+    lastSent = Date.now(); const log = pending; pending = [];
+    try { await api(`jobs/${job.id}/update`, { body: { stage: lastStage, pct: lastPct, log, ...extra } }); } catch {}
+  };
+  const step = (stage, pct) => { lastStage = stage; if (pct != null) lastPct = pct; progress(stage, pct); flashLog("» " + stage); pending.push(stage); report(false); };
+  const terminal = {
+    clean() {}, writeLine(d) { flashLog(d); pending.push(d); }, write(d) { flashLog(d); },
+  };
+  let transport = null, manifest = null, chip = "";
+  try {
+    // 1. Port first: needs the tap's user activation if we don't have permission yet.
+    await stopMonitor();
+    if (!port) port = await pickPort(false);
+    if (!port) await setPort(await pickPort(true));
+    if (!port) throw new Error("no board selected");
+    // 2. Claim the job + fetch the manifest
+    manifest = await api(`jobs/${job.id}/start`, { body: {} });
+    step("Downloading binaries", 2);
+    const files = [];
+    for (const f of manifest.files) {
+      const data = await api(f.url.replace(/^\/api\/phone\//, ""), { binary: true });
+      if (data.length !== f.size) throw new Error(`${f.name}: size mismatch (${data.length} != ${f.size})`);
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      if (hash !== f.sha256) throw new Error(`${f.name}: checksum mismatch`);
+      files.push({ ...f, data });
+      flashLog(`  ${f.name} ${kb(f.size)} @ 0x${f.offset.toString(16)}`);
+    }
+    step("Connecting to the chip (resetting into download mode)", 5);
+    const { ESPLoader, Transport } = await esptool();
+    transport = new Transport(port, false);
+    const loader = new ESPLoader({ transport, baudrate: 921600, terminal, debugLogging: false });
+    chip = await loader.main();
+    step(`Connected: ${chip}`, 8);
+    await report(true, { chip });
+    if (manifest.build.mcu && !chip.toLowerCase().replace(/[-\s]/g, "").includes(manifest.build.mcu.toLowerCase().replace(/[-\s]/g, ""))) {
+      throw new Error(`chip mismatch: build is for ${manifest.build.mcu}, board is ${chip}. Not flashing.`);
+    }
+    if (job.dry_run) {
+      for (let p = 10; p <= 95; p += 17) { step(`Dry run (mock build): pretending to write… nothing is written`, p); await new Promise((r) => setTimeout(r, 350)); }
+    } else {
+      const total = files.reduce((a, f) => a + f.data.length, 0);
+      const before = files.map((_, i) => files.slice(0, i).reduce((a, f) => a + f.data.length, 0));
+      await loader.writeFlash({
+        fileArray: files.map((f) => ({ data: f.data, address: f.offset })),
+        flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
+        reportProgress: (i, written, size) => {
+          const pct = 10 + 85 * ((before[i] + (written / size) * files[i].data.length) / total);
+          lastStage = `Writing ${files[i].name}`; lastPct = Math.round(pct); progress(lastStage, pct); report(false);
+        },
+      });
+    }
+    step("Resetting the board", 97);
+    try { await loader.after("hard_reset"); } catch (e) { flashLog("reset: " + e.message); }
+    try { await transport.disconnect(); } catch {}
+    transport = null;
+    progress(job.dry_run ? "Dry run finished" : "Done", 100);
+    lastStage = "done"; lastPct = 100;
+    await report(true, { done: true, ok: true, chip });
+    $("progResult").innerHTML = `<div class="msg ok">${job.dry_run ? "Dry run OK: board detected, nothing written." : "Flashed successfully."} ${esc(chip)}</div>`;
+    navigator.vibrate?.(120);
+    // 3. Native USB re-enumerates after reset: reopen the monitor automatically.
+    wantMonitor = true; setTimeout(() => reopenMonitor(), 1200);
+  } catch (e) {
+    const msg = e?.message || String(e);
+    let hint = "";
+    if (/No serial data|Failed to connect|Timeout|timed out|Invalid head|sync/i.test(msg)) hint = "Put the board in download mode: hold BOOT, tap RESET (or replug), release BOOT, then tap Select board and flash again.";
+    else if (/already open|locked/i.test(msg)) hint = "The port is busy: close the serial monitor or other apps using the board.";
+    else if (/device has been lost|disconnected|NetworkError/i.test(msg)) hint = "The board disconnected (USB re-enumerated). Tap Select board and retry.";
+    flashLog("ERROR: " + msg);
+    progress("Failed", null);
+    $("progResult").innerHTML = `<div class="msg bad"><b>Flash failed:</b> ${esc(msg)}${hint ? "<br>" + esc(hint) : ""}</div>`;
+    pending.push("ERROR: " + msg);
+    if (manifest) await report(true, { done: true, ok: false, error: msg + (hint ? " | " + hint : ""), chip });
+    try { await transport?.disconnect(); } catch {}
+    navigator.vibrate?.([80, 60, 80]);
+  } finally {
+    flashing = false; try { await wakeLock?.release(); } catch {} wakeLock = null;
+    pollSoon();
+  }
+}
+
+$("flashBtn").onclick = () => currentJob && runFlash(currentJob);
+$("declineBtn").onclick = async () => {
+  if (!currentJob) return;
+  try { await api(`jobs/${currentJob.id}/decline`, { body: {} }); } catch (e) { alert(e.message); }
+  pollSoon();
+};
+
+// ── builds list ──────────────────────────────────────────
+async function flashOld(id) {
+  if (flashing) return;
+  if (!confirm(`Flash build ${id} to the board now?`)) return;
+  try {
+    const r = await api(`builds/${id}/push`, { body: {} });
+    await runFlash({ id: r.job_id, build_id: id, dry_run: r.dry_run });
+  } catch (e) { alert(e.message); }
+}
+async function showLog(id) {
+  $("logTitle").textContent = "Build log " + id; $("logText").textContent = "Loading…"; $("logDlg").showModal();
+  try { $("logText").textContent = await api(`builds/${id}/log`, { text: true }); $("logText").scrollTop = 1e9; }
+  catch (e) { $("logText").textContent = e.message; }
+}
+$("logClose").onclick = () => $("logDlg").close();
+
+function renderBuilds(builds) {
+  const ul = $("builds");
+  if (!builds.length) { ul.innerHTML = `<li class="muted">No builds yet. Ask Claude to build something.</li>`; return; }
+  ul.innerHTML = builds.map((b) => `<li>
+    <div class="grow"><div><span class="state ${esc(b.state)}">${esc(b.state)}</span> <span class="mono">${esc(b.build_id)}</span>${b.mode === "mock" ? ' <span class="pill">mock</span>' : ""}</div>
+      <div class="muted">${esc(since(b.created))} · ${esc((b.files || []).join(", "))}${b.size ? " · " + kb(b.size) : ""}</div>
+      ${b.state === "failed" && b.error ? `<div class="muted" style="color:var(--bad)">${esc(b.error.slice(0, 160))}</div>` : ""}
+      ${b.state === "running" || b.state === "queued" ? `<div class="muted">${esc(b.phase)}</div>` : ""}</div>
+    <div class="row">${b.state !== "running" && b.state !== "queued" ? `<button class="small" data-log="${esc(b.build_id)}">Log</button>` : ""}
+      ${b.state === "succeeded" ? `<button class="small primary" data-flash="${esc(b.build_id)}">Flash</button>` : ""}</div></li>`).join("");
+  ul.querySelectorAll("[data-log]").forEach((el) => el.onclick = () => showLog(el.dataset.log));
+  ul.querySelectorAll("[data-flash]").forEach((el) => el.onclick = () => flashOld(el.dataset.flash));
+}
+
+// ── polling ──────────────────────────────────────────────
+let pollTimer = null, lastJobId = null, buildsCache = [];
+function pollSoon() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 50); }
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!token) return;
+  try {
+    const st = await api("poll", { body: { port: port ? portLabel : "", serial_open: monitorOpen, visible: document.visibilityState === "visible" } });
+    setPill("srvPill", "online", "ok");
+    buildsCache = st.builds || []; renderBuilds(buildsCache);
+    const job = st.job;
+    if (job && job.state === "pending" && !flashing) {
+      currentJob = job;
+      const b = buildsCache.find((x) => x.build_id === job.build_id) || {};
+      $("reqTitle").textContent = job.requested_by === "claude" ? "Flash request from Claude" : "Flash request";
+      $("reqInfo").innerHTML = `<div><span class="mono">${esc(job.build_id)}</span>${job.dry_run ? ' <span class="pill warn">dry run (mock)</span>' : ""}</div>
+        <div class="muted">${esc(b.board || "")} · ${esc((b.files || []).join(", "))}${b.size ? " · firmware " + kb(b.size) : ""} · requested ${esc(since(job.created))}</div>`;
+      $("reqCard").classList.remove("hidden");
+      if (job.id !== lastJobId) { lastJobId = job.id; navigator.vibrate?.(200); }
+      document.title = "● Flash request · esp-pusher";
+    } else {
+      if (!flashing) currentJob = null;
+      $("reqCard").classList.add("hidden");
+      document.title = "esp-pusher";
+    }
+  } catch (e) {
+    if (!/token/.test(e.message)) setPill("srvPill", "offline", "bad");
+  }
+  pollTimer = setTimeout(poll, document.visibilityState === "visible" ? POLL_VISIBLE_MS : POLL_HIDDEN_MS);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pollSoon(); });
+
+// ── start ────────────────────────────────────────────────
+if (!token) { $("pairCard").classList.remove("hidden"); setPill("srvPill", "not paired", "warn"); $("builds").innerHTML = '<li class="muted">Pair this phone first.</li>'; }
+else { pickPort(false).then((p) => p && setPort(p)).catch(() => {}); poll(); }
+</script>
+</body>
+</html>

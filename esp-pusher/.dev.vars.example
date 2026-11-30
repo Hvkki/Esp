@@ -1,0 +1,7 @@
+# Copy to .dev.vars for `wrangler dev` (gitignored). Production uses `wrangler secret put`.
+MCP_TOKEN=dev-mcp-token
+PHONE_TOKEN=dev-phone-token
+UPLOAD_TOKEN_SECRET=dev-upload-secret
+KAGGLE_USERNAME=
+KAGGLE_KEY=
+BUILD_MODE=mock
