@@ -269,10 +269,13 @@ Tested:
 - Kaggle: kernel push with a `KGAT_` token (private, internet on), status polling, output-fallback collection,
   kernel deletion, one-time upload token revoked after completion (replay → 401), cache restore + object reuse.
 
-**Not tested** (needs your hardware or accounts):
-- **The phone and the board**: Web Serial / WebUSB on your Android Chrome, OTG, esptool-js auto-reset on the S3's
-  USB-JTAG port, real flash writes, re-enumeration and monitor reopen. The flasher code follows esptool-js 0.7.1's API
-  but has never touched a real chip.
+- **Real hardware**: Android Chrome (no Web Serial, so the WebUSB polyfill was used) → OTG → ESP32-S3 (QFN56, rev v0.2)
+  on its **UART port (CH343, 1a86:55d3)**. Automatic reset into download mode worked with no buttons, and a real blink
+  build was flashed (297 KB firmware written in 3 s, hard reset).
+
+**Not tested yet:**
+- The board's **native USB port** (USB-Serial/JTAG, 303a:1001) for flashing, and the serial monitor reopening after
+  reset. Note: the default config prints `Serial` on the native USB port, so on the UART port the monitor stays empty.
 - **Adding the connector in claude.ai** and Claude itself calling the tools (the same endpoint was exercised with
   the MCP SDK client).
 - The production cron run. The handler ran locally (`wrangler dev --test-scheduled`) without errors, but age-based
