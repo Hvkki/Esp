@@ -16,6 +16,7 @@
 #include <WiFiClientSecure.h>
 #include <vector>
 
+#include "ca_bundle.h"
 #include "esp_camera.h"
 #include "pins.h"
 #include "secrets.h"
@@ -24,8 +25,6 @@
 #define PORTAL_SSID "ESPCAM-SETUP"
 #define PORTAL_PASS "espcam-setup"
 
-// Root CA list embedded from certs/x509_crt_bundle.bin (see platformio.ini).
-extern const uint8_t ca_bundle_start[] asm("_binary_certs_x509_crt_bundle_bin_start");
 
 // ------------------------------------------------------------------ resolutions
 struct SizeDef { const char* name; framesize_t fs; uint16_t w, h; };
@@ -479,7 +478,7 @@ void setup() {
   camOk = cameraInit();
   if (camOk) applyAll();
 
-  tls.setCACertBundle(ca_bundle_start);  // verify the server certificate
+  tls.setCACertBundle(ca_bundle);  // verify the server certificate
   fpsWindowStart = millis();
   lastServerOk = millis();
 }
