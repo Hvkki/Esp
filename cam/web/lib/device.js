@@ -9,6 +9,11 @@ export const ECO_POLL_MS = 12_000;
 export async function touchDevice(request) {
   // Optional status JSON in X-Status (small, ASCII).
   const raw = request.headers.get('x-status');
+  if (!raw) {
+    // Plain frame: just stamp "seen". One write, no read-modify-write (that doubled the latency of every frame).
+    await kvSet('seen', now(), 600);
+    return null;
+  }
   let status = null;
   if (raw) {
     try {

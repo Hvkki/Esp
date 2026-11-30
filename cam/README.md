@@ -19,7 +19,7 @@ connections, so it works behind any Wi-Fi or phone hotspot with no port forwardi
 
 * **Idle:** the board checks in every 2.5 s (dashboard open) or 12 s (nobody around) and fetches pending commands.
 * **Live:** while the dashboard is open the server tells the board `watch = true`; the board then pushes JPEG
-  frames as fast as the link allows (about 2-6 fps through Vercel). The browser pulls the newest frame.
+  frames as fast as the link allows: 4 parallel keep-alive connections upload the newest frame (older waiting frames are dropped, never queued). Target 20+ fps at VGA on a good link. The browser long-polls `/api/live` in 4 parallel requests.
 * **HQ photo:** the dashboard sends a `photo` command. The board switches the sensor to the chosen size
   (up to 2560x1920), lets auto-exposure settle, uploads one JPEG to a private Blob store, and switches back.
 * **Commands are crash-safe:** the last executed command id is saved in flash before it runs, so a `reboot`

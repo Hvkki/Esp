@@ -18,10 +18,12 @@ export async function POST(request) {
     h: Number(request.headers.get('x-h') || 0),
     bytes: buf.length,
   };
-  await Promise.all([
+  // All storage work in one parallel batch: a frame costs one round of Runtime Cache calls.
+  const [, , , reply] = await Promise.all([
     kvSet('frame', { ...meta, b64: buf.toString('base64') }, 30),
     kvSet('frameMeta', meta, 30),
     touchDevice(request),
+    syncReply(request),
   ]);
-  return json(await syncReply(request));
+  return json(reply);
 }

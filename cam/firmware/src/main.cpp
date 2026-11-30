@@ -1,30 +1,39 @@
-// ESP32-S3 + OV5640 -> Vercel dashboard.
+// ESP32-S3 + OV5640 -> Vercel dashboard.  Firmware 1.1.0 (throughput build).
 //
-// Idle: the board "checks in" every few seconds (heartbeat + pending commands).
-// While somebody has the dashboard open the server says watch=true and the board pushes JPEG frames
-// as fast as the link allows. A "photo" command switches the sensor to full resolution, lets the
-// auto-exposure settle, uploads one high-quality JPEG and switches back.
-//
+// Idle: one heartbeat every few seconds (status + pending commands).
+// While somebody has the dashboard open the server says watch=true and the board streams JPEG frames:
+//   - the camera fills a small pool of PSRAM slots, always keeping only the NEWEST frame waiting;
+//   - NUM_LINKS sender tasks each keep their own TLS connection open and upload frames in parallel,
+//     so one slow round trip no longer stalls the stream.
+// A "photo" command pauses the stream, switches the sensor to full resolution, uploads one JPEG, and resumes.
 // Everything goes OUT over HTTPS (nothing listens on the board), so it works behind any hotspot/NAT.
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <HTTPClient.h>
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <vector>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 
 #include "ca_roots.h"
 #include "esp_camera.h"
+#include "link.h"
 #include "pins.h"
 #include "secrets.h"
 
-#define FW_VERSION "1.0.1"
+#define FW_VERSION "1.1.0"
 #define PORTAL_SSID "ESPCAM-SETUP"
 #define PORTAL_PASS "espcam-setup"
 
+#ifndef NUM_LINKS
+#define NUM_LINKS 4          // parallel keep-alive TLS connections for live frames (2..4)
+#endif
+#define NUM_SLOTS (NUM_LINKS + 2)
+#define SLOT_CAP (128 * 1024)  // largest JPEG we keep in a slot (UXGA at q14 fits)
 
 // ------------------------------------------------------------------ resolutions
 struct SizeDef { const char* name; framesize_t fs; uint16_t w, h; };
@@ -44,13 +53,12 @@ static const SizeDef* findSize(const char* n) {
 struct Cfg {
   String res = "VGA";
   int q = 14;          // JPEG quality for live frames (lower = better)
-  int iv = 120;        // min ms between live frames
+  int iv = 0;          // min ms between live frames (0 = as fast as the camera and link allow)
   int brightness = 0, contrast = 0, saturation = 0, sharpness = 0;
   int hmirror = 0, vflip = 0, awb = 1, wb_mode = 0, aec = 1, aecv = 300, agc = 1, agc_gain = 0, ae_level = 0;
 } cfg;
 
 static Preferences prefs;
-static uint64_t lastSeq = 0;     // last command executed (acked to the server on every request)
 static bool cfgDirty = false;
 static uint32_t cfgDirtyAt = 0;
 
@@ -60,17 +68,35 @@ static const char* camName = "?";
 static String lastErr = "";
 static uint32_t lastCamRetry = 0;
 
-// ------------------------------------------------------------------ server state
-static WiFiClientSecure tls;
-static HTTPClient http;
-static bool streaming = false;
-static uint32_t pollEvery = 12000;
-static uint32_t nextPoll = 0, lastFrameAt = 0, lastStatusAt = 0, lastServerOk = 0;
-static uint32_t frameCount = 0, fpsWindowStart = 0, fpsWindowFrames = 0;
-static float fpsNow = 0;
-static int failStreak = 0;
+// ------------------------------------------------------------------ shared state (guarded by `mx`)
+static SemaphoreHandle_t mx;
+struct Lock {
+  Lock() { xSemaphoreTake(mx, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(mx); }
+};
+static uint64_t lastSeq = 0;      // last command executed (acked to the server on every request)
 struct Cmd { uint64_t seq; String json; };
-static std::vector<Cmd> pending;
+static std::vector<Cmd> pending;  // commands waiting for the main loop
+static int inFlight = 0;          // requests currently using a TLS link
+static bool photoBusy = false;    // main loop wants the link pool quiet
+
+struct Slot { uint8_t* buf = nullptr; uint32_t len = 0, w = 0, h = 0; bool used = false; };
+static Slot slots[NUM_SLOTS];
+static int queuedSlot = -1;       // newest frame waiting for a sender (older waiting frames get dropped)
+
+// ------------------------------------------------------------------ server state (volatile: written by senders)
+struct Link {
+  WiFiClientSecure tls;
+  char head[1024];  // request headers
+  char resp[1536];  // response body
+};
+static Link links[NUM_LINKS];
+static volatile bool streaming = false;
+static volatile uint32_t pollEvery = 12000;
+static volatile uint32_t nextPoll = 0, lastStatusAt = 0, lastServerOk = 0;
+static uint32_t sentCount = 0, capCount = 0, dropCount = 0, failCount = 0;  // guarded by mx
+static float fpsNow = 0, capNow = 0;
+static uint32_t statsAt = 0, statsSent = 0, statsCap = 0, statsTicks = 0;
 
 // ================================================================== settings storage
 static void loadCfg() {
@@ -82,6 +108,7 @@ static void loadCfg() {
   cfg.res = d["res"] | cfg.res;
   cfg.q = d["q"] | cfg.q;
   cfg.iv = d["iv"] | cfg.iv;
+  if (!(d["v"] | 0)) cfg.iv = 0;  // settings saved by 1.0.x had an 8 fps cap: start unlimited
   cfg.brightness = d["brightness"] | 0; cfg.contrast = d["contrast"] | 0;
   cfg.saturation = d["saturation"] | 0; cfg.sharpness = d["sharpness"] | 0;
   cfg.hmirror = d["hmirror"] | 0; cfg.vflip = d["vflip"] | 0;
@@ -91,7 +118,7 @@ static void loadCfg() {
 }
 
 static void cfgToJson(JsonObject c) {
-  c["res"] = cfg.res; c["q"] = cfg.q; c["iv"] = cfg.iv;
+  c["v"] = 2; c["res"] = cfg.res; c["q"] = cfg.q; c["iv"] = cfg.iv;
   c["brightness"] = cfg.brightness; c["contrast"] = cfg.contrast;
   c["saturation"] = cfg.saturation; c["sharpness"] = cfg.sharpness;
   c["hmirror"] = cfg.hmirror; c["vflip"] = cfg.vflip;
@@ -247,7 +274,8 @@ static void portal() {
 static bool wifiConnect() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("espcam");
-  WiFi.setSleep(false);  // lowest latency
+  WiFi.setSleep(false);                   // lowest latency: never doze
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);    // maximum transmit power
   String savedSsid = prefs.getString("ssid", ""), savedPass = prefs.getString("pass", "");
   Serial.println("scanning Wi-Fi...");
   int n = WiFi.scanNetworks(false, true);
@@ -272,10 +300,11 @@ static bool wifiConnect() {
   return true;
 }
 
+static bool wifiUp() { return WiFi.status() == WL_CONNECTED; }
+
 static void wifiEnsure() {
-  if (WiFi.status() == WL_CONNECTED) return;
-  streaming = false;
-  tls.stop();
+  if (wifiUp()) return;
+  streaming = false;        // the sender tasks drop their own sockets when they notice
   static int attempts = 0;
   if (wifiConnect()) { attempts = 0; return; }
   if (++attempts >= 3) { attempts = 0; portal(); }
@@ -283,13 +312,39 @@ static void wifiEnsure() {
 }
 
 // ================================================================== server link
+// Stream adapter for the raw HTTP reader (WiFiClientSecure has no timed read of its own).
+struct TlsIO {
+  WiFiClientSecure& c;
+  int readSome(uint8_t* b, size_t n, uint32_t timeoutMs) {
+    uint32_t t0 = millis();
+    for (;;) {
+      int a = c.available();
+      if (a > 0) { int r = c.read(b, (size_t)a < n ? (size_t)a : n); return r > 0 ? r : -1; }
+      if (!c.connected()) return -1;
+      if (millis() - t0 >= timeoutMs) return 0;
+      delay(1);
+    }
+  }
+  bool writeAll(const uint8_t* p, size_t n) {
+    while (n) {
+      size_t k = n > 16384 ? 16384 : n;
+      int w = c.write(p, k);
+      if (w <= 0) return false;
+      p += w; n -= (size_t)w;
+    }
+    return true;
+  }
+};
+
 static String statusJson() {
   JsonDocument d;
   d["fw"] = FW_VERSION; d["cam"] = camName;
   d["up"] = millis() / 1000; d["rssi"] = WiFi.RSSI(); d["ssid"] = WiFi.SSID();
   d["ip"] = WiFi.localIP().toString();
   d["heap"] = ESP.getFreeHeap(); d["psram"] = ESP.getFreePsram();
-  d["temp"] = temperatureRead(); d["fps"] = fpsNow;
+  d["temp"] = temperatureRead();
+  { Lock g; d["fps"] = fpsNow; d["cap"] = capNow; d["drop"] = dropCount; d["fail"] = failCount; }
+  d["links"] = NUM_LINKS;
   if (lastErr.length()) d["err"] = lastErr;
   cfgToJson(d["cfg"].to<JsonObject>());
   String j; serializeJson(d, j);
@@ -297,12 +352,14 @@ static String statusJson() {
   return j;
 }
 
-static void handleReply(const String& resp, bool allowCmds) {
+// Applies a reply from the server: streaming flag, poll interval, and any new commands.
+static void handleReply(const char* resp, bool allowCmds) {
   JsonDocument d;
   if (deserializeJson(d, resp)) return;
   streaming = d["watch"] | false;
   pollEvery = constrain((uint32_t)(d["interval"] | 12000), 1500u, 60000u);
   if (!allowCmds) return;
+  Lock g;
   for (JsonObject c : d["cmds"].as<JsonArray>()) {
     uint64_t seq = (uint64_t)c["seq"].as<double>();
     bool queued = false;
@@ -313,62 +370,160 @@ static void handleReply(const String& resp, bool allowCmds) {
   }
 }
 
-// POST to the server. Returns HTTP status (or <0 on transport error); body goes to `resp`.
-static int serverPost(const char* path, const uint8_t* body, size_t len, const char* ctype, int w, int h, String& resp,
-                      bool withStatus, uint32_t timeoutMs = 15000) {
-  if (!http.begin(tls, SERVER_HOST, 443, path, true)) return -100;
-  http.setReuse(true);
-  http.setTimeout(timeoutMs);
-  http.setConnectTimeout(10000);
-  http.addHeader("Authorization", "Bearer " DEVICE_TOKEN);
-  http.addHeader("Content-Type", ctype);
-  char ack[24]; snprintf(ack, sizeof ack, "%llu", (unsigned long long)lastSeq);
-  http.addHeader("X-Ack", ack);
-  if (w) { http.addHeader("X-W", String(w)); http.addHeader("X-H", String(h)); }
-  if (withStatus) http.addHeader("X-Status", statusJson());
-  int code = http.POST((uint8_t*)(body ? body : (const uint8_t*)""), len);
-  resp = code > 0 ? http.getString() : "";
-  http.end();
-  if (code == 200) { lastServerOk = millis(); failStreak = 0; }
-  else { failStreak++; if (code <= 0) tls.stop(); }
-  return code;
-}
+// Sends one POST on `L` (reconnecting if needed) and reads the reply into L.resp.
+// Returns the HTTP status, or <0 on a transport error. A reused socket that the server closed
+// is retried once on a fresh connection.
+static int postRaw(Link& L, const char* path, const uint8_t* body, size_t len, const char* ctype, int w, int h,
+                   bool withStatus, uint32_t timeoutMs, char* out, size_t outCap, size_t* outLen) {
+  String st;
+  if (withStatus) st = statusJson();
+  uint64_t ack;
+  { Lock g; ack = lastSeq; }
+  int n = snprintf(L.head, sizeof L.head,
+                   "POST %s HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: %s\r\n"
+                   "Content-Length: %u\r\nConnection: keep-alive\r\nX-Ack: %llu\r\n",
+                   path, SERVER_HOST, DEVICE_TOKEN, ctype, (unsigned)len, (unsigned long long)ack);
+  if (w > 0 && n < (int)sizeof L.head) n += snprintf(L.head + n, sizeof L.head - n, "X-W: %d\r\nX-H: %d\r\n", w, h);
+  if (withStatus && n < (int)sizeof L.head) n += snprintf(L.head + n, sizeof L.head - n, "X-Status: %s\r\n", st.c_str());
+  if (n < (int)sizeof L.head - 2) n += snprintf(L.head + n, sizeof L.head - n, "\r\n");
+  if (n >= (int)sizeof L.head) return -5;  // headers did not fit
 
-static void poll() {
-  String resp;
-  int code = serverPost("/api/device/poll", nullptr, 0, "application/json", 0, 0, resp, true);
-  lastStatusAt = millis();
-  if (code == 200) handleReply(resp, true);
-  else {
-    char e[100] = "";
-    tls.lastError(e, sizeof e);
-    Serial.printf("poll failed: %d %s\n", code, e);
-  }
-  nextPoll = millis() + pollEvery;
-}
-
-static void sendFrame() {
-  if (!camOk) return;
-  camera_fb_t* fb = esp_camera_fb_get();
-  if (!fb) { Serial.println("fb_get failed"); return; }
-  if (!validJpeg(fb)) { esp_camera_fb_return(fb); return; }
-  bool withStatus = millis() - lastStatusAt > 4000;
-  String resp;
-  int code = serverPost("/api/device/frame", fb->buf, fb->len, "image/jpeg", fb->width, fb->height, resp, withStatus);
-  esp_camera_fb_return(fb);
-  if (withStatus) lastStatusAt = millis();
-  lastFrameAt = millis();
-  if (code == 200) {
-    handleReply(resp, true);
-    frameCount++; fpsWindowFrames++;
-    if (millis() - fpsWindowStart >= 4000) {
-      fpsNow = fpsWindowFrames * 1000.0f / (millis() - fpsWindowStart);
-      fpsWindowStart = millis(); fpsWindowFrames = 0;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    bool fresh = false;
+    if (!L.tls.connected()) {
+      L.tls.stop();
+      fresh = true;
+      if (!L.tls.connect(SERVER_HOST, 443, 10000)) return -2;
     }
-  } else {
-    Serial.printf("frame post failed: %d\n", code);
-    delay(300);
+    TlsIO io{L.tls};
+    bool sent = io.writeAll((const uint8_t*)L.head, (size_t)n) && (len == 0 || io.writeAll(body, len));
+    if (sent) {
+      int status = 0; bool keep = true;
+      if (rawhttp::readResponse(io, timeoutMs, out, outCap, outLen, &status, &keep)) {
+        if (!keep) L.tls.stop();
+        if (status == 200) lastServerOk = millis();
+        return status;
+      }
+    }
+    L.tls.stop();
+    if (fresh) return -3;  // a brand-new connection failed: a real error, not a stale socket
   }
+  return -3;
+}
+
+static void doPoll(Link& L) {
+  size_t rl = 0;
+  int code = postRaw(L, "/api/device/poll", nullptr, 0, "application/json", 0, 0, true, 10000, L.resp, sizeof L.resp, &rl);
+  lastStatusAt = millis();
+  nextPoll = millis() + pollEvery;
+  if (code == 200) handleReply(L.resp, true);
+  else Serial.printf("poll failed: %d\n", code);
+}
+
+static void doFrame(Link& L, int si, bool mayReportStatus) {
+  Slot& sl = slots[si];
+  bool withStatus = mayReportStatus && millis() - lastStatusAt > 4000;
+  if (withStatus) lastStatusAt = millis();
+  size_t rl = 0;
+  int code = postRaw(L, "/api/device/frame", sl.buf, sl.len, "image/jpeg", sl.w, sl.h, withStatus, 6000, L.resp, sizeof L.resp, &rl);
+  if (code == 200) {
+    handleReply(L.resp, true);
+    Lock g; sentCount++;
+  } else {
+    { Lock g; failCount++; }
+    if (failCount % 20 == 1) Serial.printf("frame post failed: %d (failures %u)\n", code, (unsigned)failCount);
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+}
+
+// ---- slot pool: camera (main loop) produces, senders consume the newest frame
+static bool enterSend() {  // a sender may use its link only when no photo is running
+  Lock g;
+  if (photoBusy) return false;
+  inFlight++;
+  return true;
+}
+static void leaveSend() { Lock g; inFlight--; }
+
+static int takeFrame() {
+  Lock g;
+  if (queuedSlot < 0) return -1;
+  int i = queuedSlot;
+  queuedSlot = -1;
+  return i;
+}
+static void freeSlot(int i) { Lock g; slots[i].used = false; }
+
+static void senderTask(void* arg) {
+  int idx = (int)(intptr_t)arg;
+  Link& L = links[idx];
+  for (;;) {
+    if (!wifiUp()) {
+      if (L.tls.connected()) L.tls.stop();
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
+    // link 0 also sends the heartbeat while nobody is watching
+    if (idx == 0 && !streaming && millis() >= nextPoll) {
+      if (!enterSend()) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+      doPoll(L);
+      leaveSend();
+      continue;
+    }
+    if (!streaming) { vTaskDelay(pdMS_TO_TICKS(20)); continue; }
+    if (!enterSend()) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
+    int si = takeFrame();
+    if (si < 0) { leaveSend(); vTaskDelay(1); continue; }
+    doFrame(L, si, idx == 0);
+    freeSlot(si);
+    leaveSend();
+  }
+}
+
+// ---- camera side
+static void captureOne() {
+  static uint32_t lastCapAt = 0;
+  if (cfg.iv > 0 && millis() - lastCapAt < (uint32_t)cfg.iv) { delay(1); return; }  // optional frame-rate cap
+  lastCapAt = millis();
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) { delay(2); return; }
+  { Lock g; capCount++; }
+  if (!validJpeg(fb) || fb->len > SLOT_CAP) {
+    if (fb->len > SLOT_CAP) lastErr = "frame larger than a slot: lower the resolution or raise the JPEG quality value";
+    esp_camera_fb_return(fb);
+    return;
+  }
+  int si = -1;
+  {
+    Lock g;
+    for (int i = 0; i < NUM_SLOTS; i++) if (!slots[i].used) { si = i; break; }
+    if (si < 0) {  // all slots busy: reuse the waiting one (it is older than this frame)
+      si = queuedSlot;
+      queuedSlot = -1;
+      if (si >= 0) dropCount++;
+    }
+    if (si < 0) { dropCount++; esp_camera_fb_return(fb); return; }
+    slots[si].used = true;
+  }
+  memcpy(slots[si].buf, fb->buf, fb->len);
+  slots[si].len = fb->len; slots[si].w = fb->width; slots[si].h = fb->height;
+  esp_camera_fb_return(fb);
+  Lock g;
+  if (queuedSlot >= 0) { slots[queuedSlot].used = false; dropCount++; }  // replaced by this newer frame
+  queuedSlot = si;
+}
+
+static void statsTick() {
+  uint32_t t = millis();
+  if (t - statsAt < 1000) return;
+  uint32_t dt = t - statsAt;
+  uint32_t sent, cap;
+  { Lock g; sent = sentCount; cap = capCount; }
+  fpsNow = (sent - statsSent) * 1000.0f / dt;
+  capNow = (cap - statsCap) * 1000.0f / dt;
+  statsSent = sent; statsCap = cap; statsAt = t;
+  if (++statsTicks % 10 == 0 && (fpsNow > 0 || capNow > 0))
+    Serial.printf("live: sent %.1f fps, camera %.1f fps, heap %u\n", fpsNow, capNow, (unsigned)ESP.getFreeHeap());
 }
 
 // ================================================================== commands
@@ -398,9 +553,10 @@ static bool takePhoto(const char* resName, int q) {
   if (fb) {
     Serial.printf("photo: %dx%d, %u bytes\n", fb->width, fb->height, (unsigned)fb->len);
     for (int attempt = 0; attempt < 3 && !ok; attempt++) {
-      String resp;
-      int code = serverPost("/api/device/photo", fb->buf, fb->len, "image/jpeg", fb->width, fb->height, resp, true, 45000);
-      if (code == 200) { ok = true; handleReply(resp, false); }
+      size_t rl = 0;
+      int code = postRaw(links[0], "/api/device/photo", fb->buf, fb->len, "image/jpeg", fb->width, fb->height, true, 60000,
+                         links[0].resp, sizeof links[0].resp, &rl);
+      if (code == 200) { ok = true; handleReply(links[0].resp, false); }
       else { Serial.printf("photo upload failed: %d\n", code); delay(800); }
     }
     esp_camera_fb_return(fb);
@@ -422,8 +578,21 @@ static void runCommand(const Cmd& c) {
     delay(300);
     ESP.restart();
   } else if (type == "photo") {
+    // Stop the live pipeline: senders finish their current upload and stay off the link until we are done.
+    { Lock g; photoBusy = true; }
+    uint32_t t0 = millis();
+    for (;;) {
+      int busy; { Lock g; busy = inFlight; }
+      if (busy == 0 || millis() - t0 > 10000) break;
+      delay(5);
+    }
     if (!takePhoto(d["res"] | "QSXGA", d["q"] | 10)) lastErr = "photo failed";
     else if (lastErr == "photo failed") lastErr = "";
+    {
+      Lock g;
+      if (queuedSlot >= 0) { slots[queuedSlot].used = false; queuedSlot = -1; }  // drop the stale live frame
+      photoBusy = false;
+    }
   } else if (type == "config") {
     sensor_t* s = esp_camera_sensor_get();
     if (!s) return;
@@ -458,14 +627,20 @@ static void runCommand(const Cmd& c) {
 }
 
 static void runPending() {
-  while (!pending.empty()) {
-    Cmd c = pending.front();
-    pending.erase(pending.begin());
-    if (c.seq <= lastSeq) continue;
-    lastSeq = c.seq;                       // remember BEFORE running: a command that crashes or
-    prefs.putULong64("seq", lastSeq);      // reboots the board must never run twice
+  for (;;) {
+    Cmd c; bool have = false;
+    {
+      Lock g;
+      while (!pending.empty() && !have) {
+        c = pending.front();
+        pending.erase(pending.begin());
+        if (c.seq > lastSeq) { lastSeq = c.seq; have = true; }  // remember BEFORE running: a command that
+      }                                                          // reboots the board must never run twice
+    }
+    if (!have) return;
+    prefs.putULong64("seq", c.seq);
     runCommand(c);
-    nextPoll = 0;                          // report the result (ack) right away
+    nextPoll = 0;  // report the result (ack) right away
   }
 }
 
@@ -474,22 +649,34 @@ void setup() {
   Serial.begin(115200);
   delay(300);
   Serial.printf("\nESP-CAM %s\n", FW_VERSION);
+  setCpuFrequencyMhz(240);
 
+  mx = xSemaphoreCreateMutex();
   prefs.begin("cam", false);
   loadCfg();
   psram = psramFound();
 
+  // Slot pool for JPEG frames: PSRAM when present, otherwise internal RAM.
+  for (auto& s : slots) {
+    s.buf = (uint8_t*)(psram ? ps_malloc(SLOT_CAP) : malloc(SLOT_CAP));
+    if (!s.buf) Serial.println("out of memory for frame slots");
+  }
+
   camOk = cameraInit();
   if (camOk) applyAll();
 
-  tls.setCACert(CA_ROOTS_PEM);  // verify the server certificate against a short list of roots
-  fpsWindowStart = millis();
+  for (auto& L : links) L.tls.setCACert(CA_ROOTS_PEM);  // verify the server certificate against the roots list
+  for (int i = 0; i < NUM_LINKS; i++) {
+    char name[12]; snprintf(name, sizeof name, "snd%d", i);
+    xTaskCreatePinnedToCore(senderTask, name, 12288, (void*)(intptr_t)i, 3, nullptr, 0);  // network on core 0
+  }
+  statsAt = millis();
   lastServerOk = millis();
 }
 
 void loop() {
   wifiEnsure();
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (!wifiUp()) return;
 
   if (!camOk && millis() - lastCamRetry > 30000) {  // sensor not found? retry now and then
     lastCamRetry = millis();
@@ -500,18 +687,12 @@ void loop() {
 
   runPending();
   saveCfgIfDue();
+  statsTick();
 
-  uint32_t now = millis();
-  if (streaming && camOk) {
-    if (now - lastFrameAt >= (uint32_t)cfg.iv) sendFrame();
-    else delay(2);
-  } else if (now >= nextPoll) {
-    poll();
-  } else {
-    delay(20);
-  }
+  if (streaming && camOk && !photoBusy) captureOne();
+  else delay(2);
 
-  // Safety nets: cannot reach the server for 3 minutes -> reboot and start clean.
+  // Safety net: cannot reach the server for 3 minutes -> reboot and start clean.
   if (millis() - lastServerOk > 180000UL) {
     Serial.println("server unreachable for 3 min, restarting");
     ESP.restart();

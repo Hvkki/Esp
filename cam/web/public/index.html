@@ -180,8 +180,8 @@
       <div class="lbl" style="margin-top:0">Resolution</div>
       <div class="seg" id="segLive"></div>
       <div class="row"><label>JPEG quality</label><input type="range" id="lq" min="6" max="40" step="1" value="14"><output id="lqO">14</output></div>
-      <div class="row"><label>Max fps</label><input type="range" id="lfps" min="1" max="15" step="1" value="8"><output id="lfpsO">8</output></div>
-      <div class="hint">The stream only runs while this page is open. It is relayed through Vercel, so expect roughly 2–6 fps.</div>
+      <div class="row"><label>Max fps</label><input type="range" id="lfps" min="1" max="30" step="1" value="30"><output id="lfpsO">30</output></div>
+      <div class="hint">The stream runs only while this page is open. Frames go up over 3 parallel connections; 20+ fps on a good Wi-Fi link. Lower the resolution if it stutters.</div>
     </section>
 
     <section class="card">
@@ -286,7 +286,7 @@ function adoptConfig(cfg) {
   if (!cfg || S.synced) return; S.synced = true;
   if (cfg.res) { S.liveRes = cfg.res; paintLive(); }
   const setR = (id, v) => { if (v === undefined) return; $(id).value = v; $(id + 'O').textContent = v; };
-  setR('lq', cfg.q); if (cfg.iv) setR('lfps', Math.max(1, Math.min(15, Math.round(1000 / Math.max(66, cfg.iv)))));
+  setR('lq', cfg.q); setR('lfps', cfg.iv ? Math.max(1, Math.min(30, Math.round(1000 / cfg.iv))) : 30);
   for (const [k] of SLIDERS) setR('s_' + k, cfg[k]);
   setR('aecv', cfg.aecv);
   for (const [k] of TOGGLES) if (cfg[k] !== undefined) { tg[k] = cfg[k] ? 1 : 0; $('t_' + k).classList.toggle('sel', !!tg[k]); }
@@ -340,6 +340,7 @@ async function liveLoop() {
       const r = await api('/api/live?after=' + S.lastId);
       if (r.status === 200) {
         const id = r.headers.get('x-frame-id'), ts = Number(r.headers.get('x-frame-ts'));
+        if (Number(id) <= Number(S.lastId || 0)) continue;  // another worker already showed a newer frame
         const bmp = await createImageBitmap(await r.blob());
         if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; $('stage').style.aspectRatio = bmp.width + '/' + bmp.height; }
         ctx.drawImage(bmp, 0, 0); bmp.close();
@@ -348,7 +349,7 @@ async function liveLoop() {
         $('tagAge').textContent = Math.max(0, Date.now() + S.offset - ts) + ' ms';
         $('tagFps').textContent = (S.frames.length / 3).toFixed(1) + ' fps';
         updateShade();
-      } else { await sleep(S.online ? 150 : 700); }
+      } else { await sleep(S.online ? 0 : 700); }  // 204: the server already waited for a frame
     } catch (e) { if (e.message === 'auth') return; await sleep(1200); }
   }
 }
@@ -426,7 +427,7 @@ $('lb').addEventListener('click', (e) => { if (e.target.classList.contains('lb-i
 $('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.replace('/login.html'); };
 
 /* ---------- go ---------- */
-loadGallery(); statusLoop(); liveLoop();
+loadGallery(); statusLoop(); liveLoop(); liveLoop(); liveLoop(); liveLoop();  // 4 long-polls in flight: frames arrive as fast as they are made
 </script>
 </body>
 </html>
