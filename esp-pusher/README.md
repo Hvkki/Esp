@@ -141,6 +141,15 @@ in constant time. Treat the connector URL like a password: anyone holding it can
 requests (though nothing flashes without your tap). If it leaks, run `setup.sh --rotate`. Full OAuth would avoid a URL
 secret but needs an authorization server; that isn't built (see *Ideas* below).
 
+### 4b. Or use Claude Code with a key file (no connector needed) 📱
+
+The claude.ai connector form wants a sign-in (OAuth), which esp-pusher doesn't offer. In **Claude Code** sessions
+(claude.ai/code, works from the phone browser) you can skip the connector:
+1. Make a file `esp-pusher.key` with two lines (`setup.sh` values):
+   `ESP_PUSHER_URL=https://esp-pusher.<you>.workers.dev` and `ESP_PUSHER_TOKEN=<MCP_TOKEN>`.
+2. Start a session on this repo, upload the key file, and ask, e.g. "flash a blink that's twice as fast".
+   Claude uses `esp-pusher/cli/esp.mjs` (see the repo's `CLAUDE.md`). Never commit the key file; `*.key` is gitignored.
+
 ### 5. Phone 📱
 
 1. Open your `PHONE_PAIRING_LINK` in **Chrome** on the phone. The token is saved on the phone (localStorage) and
