@@ -18,8 +18,9 @@ node esp-pusher/cli/esp.mjs list
   If no key is found, ask the user to upload their `esp-pusher.key` file.
 - Projects are PlatformIO. With no `platformio.ini` the server uses ESP32-S3 + Arduino with USB CDC on boot
   (see `esp-pusher/examples/blink`). Builds take ~35 s with that default config.
-- The phone must have the esp-pusher page open; the user taps **Flash** to confirm. Nothing flashes without the tap.
-  Tell the user to tap Flash after you queue a build, and only say it worked once the job state is `done`.
+- The phone must have the esp-pusher page open. If the user turned on **Flash automatically** on that page
+  (`flash` shows `auto_flash: true`), the phone flashes queued builds by itself; otherwise tell the user to tap
+  **Flash**. Either way, only say it worked once the job state is `done`.
 - The user's board is an ESP32-S3 (QFN56, 16 MB flash) currently on its UART port (CH343). With the default config
   `Serial` prints on the native USB port, so `serial` stays empty on the UART port. To read output over UART, add
   `-DARDUINO_USB_CDC_ON_BOOT=0` (Serial -> UART0) to `build_flags` in a custom `platformio.ini`.

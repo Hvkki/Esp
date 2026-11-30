@@ -6,7 +6,7 @@ const SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_INFO = { name: "esp-pusher", version: "0.1.0" };
 
 const INSTRUCTIONS = `esp-pusher builds PlatformIO firmware in the cloud (Kaggle) and queues it to the user's Android phone,
-which flashes an ESP32-S3 over USB OTG after the user taps "Flash".
+which flashes an ESP32-S3 over USB OTG (after a tap, or automatically if the user enabled auto-flash on the phone).
 Workflow: build_firmware -> poll build_status every 30-60 s until state is succeeded or failed (real builds
 take 1-2 min with the toolchain cache, 4-5 min without) -> on failure read compiler_errors/log_tail, fix the code and rebuild -> push_to_phone -> poll flash_status
 until the job is done -> get_serial_log to read what the board prints. Never claim a board was flashed until
@@ -55,7 +55,7 @@ const TOOLS = [
   {
     name: "push_to_phone",
     title: "Queue build on phone",
-    description: "Queue a succeeded build for flashing on the phone. The user must tap Flash on the phone to confirm; nothing is ever flashed automatically. Replaces any earlier unconfirmed request.",
+    description: "Queue a succeeded build for flashing on the phone. The user confirms with a tap on the phone, unless they turned on 'Flash automatically' on the phone page (flash_status shows auto_flash). Replaces any earlier unconfirmed request.",
     inputSchema: { type: "object", properties: { build_id: { type: "string" } }, required: ["build_id"] },
     annotations: { title: "Queue build on phone", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },

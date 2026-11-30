@@ -158,7 +158,10 @@ The claude.ai connector form wants a sign-in (OAuth), which esp-pusher doesn't o
 3. Plug the board into the phone. Use the board's **USB** port (native USB, GPIO19/20) on DevKitC-1 boards with two
    ports. Tap **Select board** and pick the device (e.g. `USB JTAG/serial debug unit`, `303a:1001`).
    If Android asks which app should handle the USB device, pick Chrome or dismiss the dialog.
-4. Keep the page **open and in front** while you wait for a flash request. A web page can't run in the background,
+4. *(Optional)* Turn on **Flash automatically** in the Board card: queued builds are then flashed without a tap
+   (it works only for a board you already picked with Select board, since browsers need one tap to grant USB access).
+   Anyone with your connector URL/key could then flash your board, so keep those private.
+5. Keep the page **open and in front** while you wait for a flash request. A web page can't run in the background,
    so the server only reaches the phone while the page is open. Claude's `flash_status` shows `online`,
    `background` or `offline`.
 

@@ -136,7 +136,7 @@ try {
       if (s.state === "failed") { show({ build_id: s.build_id, state: s.state, error: s.error, compiler_errors: s.compiler_errors, log_tail: s.log_tail }); process.exit(1); }
       if (cmd === "build") { show({ build_id: s.build_id, state: s.state, duration_s: s.duration_s, artifacts: s.artifacts }); break; }
       const p = await tool("push_to_phone", { build_id: s.build_id });
-      console.error(`queued on phone (${p.phone.status}): tap Flash on the phone`);
+      console.error(`queued on phone (${p.phone.status}): ${p.message}`);
       const f = await waitFlash();
       show(f.current_job);
       if (f.current_job?.state === "done") { await sleep(6000); show((await tool("get_serial_log", { lines: 30 })).lines || "(no serial output yet)"); }

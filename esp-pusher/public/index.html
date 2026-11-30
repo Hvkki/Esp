@@ -113,6 +113,8 @@
       <button id="connectBtn">Select board</button>
     </div>
     <div id="apiInfo" class="muted" style="margin-top:6px"></div>
+    <label class="check" style="margin-top:10px"><input id="autoChk" type="checkbox"> <b>Flash automatically</b>&nbsp;(no tap needed)</label>
+    <div id="autoInfo" class="muted hidden">New builds are flashed as soon as they arrive. Keep this page open and the screen on.</div>
   </section>
 
   <!-- Serial monitor -->
@@ -476,12 +478,16 @@ function renderBuilds(builds) {
 
 // ── polling ──────────────────────────────────────────────
 let pollTimer = null, lastJobId = null, buildsCache = [];
+const autoTried = new Set();
+$("autoChk").checked = store.get("autoFlash") === "1";
+$("autoInfo").classList.toggle("hidden", !$("autoChk").checked);
+$("autoChk").onchange = () => { store.set("autoFlash", $("autoChk").checked ? "1" : null); $("autoInfo").classList.toggle("hidden", !$("autoChk").checked); pollSoon(); };
 function pollSoon() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 50); }
 async function poll() {
   clearTimeout(pollTimer);
   if (!token) return;
   try {
-    const st = await api("poll", { body: { port: port ? portLabel : "", serial_open: monitorOpen, visible: document.visibilityState === "visible" } });
+    const st = await api("poll", { body: { port: port ? portLabel : "", serial_open: monitorOpen, visible: document.visibilityState === "visible", auto_flash: $("autoChk").checked } });
     setPill("srvPill", "online", "ok");
     buildsCache = st.builds || []; renderBuilds(buildsCache);
     const job = st.job;
@@ -493,6 +499,13 @@ async function poll() {
         <div class="muted">${esc(b.board || "")} · ${esc((b.files || []).join(", "))}${b.size ? " · firmware " + kb(b.size) : ""} · requested ${esc(since(job.created))}</div>`;
       $("reqCard").classList.remove("hidden");
       if (job.id !== lastJobId) { lastJobId = job.id; navigator.vibrate?.(200); }
+      // Auto-flash: only with a board this page already has permission for (browsers need a tap to pick a new one).
+      if ($("autoChk").checked && !autoTried.has(job.id)) {
+        autoTried.add(job.id);
+        const p = port || await pickPort(false).catch(() => null);
+        if (p) { if (!port) await setPort(p); runFlash(job); }
+        else $("reqInfo").insertAdjacentHTML("beforeend", '<div class="msg warn">Auto-flash is on, but no board is selected yet: tap Select board once, then Flash.</div>');
+      }
       document.title = "● Flash request · esp-pusher";
     } else {
       if (!flashing) currentJob = null;

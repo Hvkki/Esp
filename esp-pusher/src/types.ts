@@ -87,4 +87,5 @@ export interface PhoneInfo {
   port?: string;               // "connected: USB 303a:1001" etc.
   serial_open?: boolean;
   visible?: boolean;
+  auto_flash?: boolean;        // phone flashes pending jobs without a tap
 }

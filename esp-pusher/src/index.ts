@@ -62,6 +62,7 @@ async function handlePhone(req: Request, env: Env, parts: string[]): Promise<Res
         port: typeof info.port === "string" ? info.port : undefined,
         serial_open: typeof info.serial_open === "boolean" ? info.serial_open : undefined,
         visible: typeof info.visible === "boolean" ? info.visible : undefined,
+        auto_flash: typeof info.auto_flash === "boolean" ? info.auto_flash : undefined,
       }));
     }
     if (a === "jobs" && b && c === "start" && req.method === "POST") return json(await h.jobManifest(b));

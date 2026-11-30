@@ -421,7 +421,7 @@ export class Hub extends DurableObject<Env> {
     const dt = Date.now() - p.last_seen;
     const status = dt < PHONE_ONLINE_MS ? "online" : dt < PHONE_BACKGROUND_MS ? "background" : "offline";
     return {
-      status, last_seen: ago(dt), port: p.port || "no board connected", serial_open: !!p.serial_open,
+      status, last_seen: ago(dt), port: p.port || "no board connected", serial_open: !!p.serial_open, auto_flash: !!p.auto_flash,
       ...(status === "offline" ? { note: "Phone is offline: open the esp-pusher page in Chrome on the phone (it polls only while open)." } : {}),
       ...(status === "background" ? { note: "Flasher page is in the background; bring Chrome to the front to see the request." } : {}),
     };
@@ -459,7 +459,9 @@ export class Hub extends DurableObject<Env> {
     const phone = this.phoneSummary();
     return {
       job_id: job.id, build_id: buildId, state: job.state, dry_run: job.dry_run, phone,
-      message: (phone.status === "online"
+      message: (phone.status === "online" && phone.auto_flash
+        ? "Queued. Auto-flash is on: the phone flashes it now without a tap. Poll flash_status until done."
+        : phone.status === "online"
         ? "Queued. The phone shows a Flash button now; nothing is written until you tap it."
         : "Queued, but the phone is not online. Open the esp-pusher page on the phone; the request waits there for your tap (expires in 30 min).")
         + (job.dry_run ? " Mock build: the phone will do a dry run (connect + detect chip, no flash write)." : ""),
@@ -490,9 +492,10 @@ export class Hub extends DurableObject<Env> {
       port: info.port?.slice(0, 120) ?? prev?.port,
       serial_open: info.serial_open ?? prev?.serial_open,
       visible: info.visible ?? prev?.visible,
+      auto_flash: info.auto_flash ?? prev?.auto_flash,
     };
     // Persist at most once a minute (or when the port changes) to stay inside free-plan write limits.
-    if (now - this.phonePersisted > 60_000 || prev?.port !== this.phone.port || prev?.serial_open !== this.phone.serial_open) {
+    if (now - this.phonePersisted > 60_000 || prev?.port !== this.phone.port || prev?.serial_open !== this.phone.serial_open || prev?.auto_flash !== this.phone.auto_flash) {
       this.phonePersisted = now;
       await this.ctx.storage.put("phone", this.phone);
     }
