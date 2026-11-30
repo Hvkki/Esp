@@ -16,12 +16,12 @@
 #include <WiFiClientSecure.h>
 #include <vector>
 
-#include "ca_bundle.h"
+#include "ca_roots.h"
 #include "esp_camera.h"
 #include "pins.h"
 #include "secrets.h"
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.0.1"
 #define PORTAL_SSID "ESPCAM-SETUP"
 #define PORTAL_PASS "espcam-setup"
 
@@ -339,7 +339,11 @@ static void poll() {
   int code = serverPost("/api/device/poll", nullptr, 0, "application/json", 0, 0, resp, true);
   lastStatusAt = millis();
   if (code == 200) handleReply(resp, true);
-  else Serial.printf("poll failed: %d\n", code);
+  else {
+    char e[100] = "";
+    tls.lastError(e, sizeof e);
+    Serial.printf("poll failed: %d %s\n", code, e);
+  }
   nextPoll = millis() + pollEvery;
 }
 
@@ -478,7 +482,7 @@ void setup() {
   camOk = cameraInit();
   if (camOk) applyAll();
 
-  tls.setCACertBundle(ca_bundle);  // verify the server certificate
+  tls.setCACert(CA_ROOTS_PEM);  // verify the server certificate against a short list of roots
   fpsWindowStart = millis();
   lastServerOk = millis();
 }
