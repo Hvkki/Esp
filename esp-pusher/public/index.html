@@ -223,12 +223,17 @@ function describe(p) {
   const i = p?.getInfo?.() || {};
   const vid = i.usbVendorId, pid = i.usbProductId;
   const hex = (n) => n == null ? "?" : n.toString(16).padStart(4, "0");
-  let kind = vid === 0x303a ? (pid === 0x1001 ? "ESP32-S3 native USB (USB-Serial/JTAG)" : "Espressif USB") : vid === 0x1a86 ? "CH340 USB-UART" : vid === 0x10c4 ? "CP210x USB-UART" : vid === 0x0403 ? "FTDI USB-UART" : "USB serial";
+  let kind = vid === 0x303a ? (pid === 0x1001 ? "ESP32-S3 native USB (USB-Serial/JTAG)" : "Espressif USB") : vid === 0x1a86 ? (pid === 0x55d3 || pid === 0x55d4 ? "CH343/CH9102 USB-UART" : "CH340 USB-UART") : vid === 0x10c4 ? "CP210x USB-UART" : vid === 0x0403 ? "FTDI USB-UART" : "USB serial";
   return `${kind} ${hex(vid)}:${hex(pid)}`;
 }
 
 async function wrapUsbDevice(dev) {
-  if (dev.vendorId === 0x1a86) { const { WebUSBSerialPort } = await esptool(); return new WebUSBSerialPort(dev).asSerialPort(); }
+  // esptool-js's WebUSB driver only speaks the CH340/CH341 vendor protocol. CH343/CH9102 (e.g. 1a86:55d3)
+  // are standard CDC-ACM devices, so they go through web-serial-polyfill like the S3's native USB.
+  const CH34X_VENDOR_PIDS = [0x7523, 0x5523, 0x7522];
+  if (dev.vendorId === 0x1a86 && CH34X_VENDOR_PIDS.includes(dev.productId)) {
+    const { WebUSBSerialPort } = await esptool(); return new WebUSBSerialPort(dev).asSerialPort();
+  }
   const { SerialPort } = await import(POLYFILL);
   return new SerialPort(dev);
 }
