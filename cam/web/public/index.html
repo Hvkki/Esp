@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0f14">
+<title>ESP·CAM</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0f14'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2332e6b0' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%2332e6b0'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#111823; --panel2:#0d141d; --line:#213044; --text:#e6edf5; --dim:#8a9bb0;
+    --acc:#32e6b0; --acc2:#5aa9ff; --warn:#ffc857; --bad:#ff5d73; --r:16px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:radial-gradient(1100px 520px at 75% -12%,#12333a50,transparent),var(--bg);color:var(--text);
+    font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding-bottom:40px}
+  button{font:inherit;color:inherit;cursor:pointer}
+  header{display:flex;align-items:center;gap:14px;padding:14px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);
+    position:sticky;top:0;background:#0b0f14e6;backdrop-filter:blur(10px);z-index:20}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.14em}
+  .brand svg{width:28px;height:28px}
+  .sp{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;white-space:nowrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad)}
+  .on .dot{background:var(--acc);box-shadow:0 0 0 0 #32e6b0aa;animation:pulse 1.8s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 9px #32e6b000}100%{box-shadow:0 0 0 0 #32e6b000}}
+  .bars{display:inline-flex;gap:2px;align-items:flex-end;height:13px}
+  .bars i{width:3px;background:#2a3b50;border-radius:1px}
+  .bars i.on{background:var(--acc)}
+  .ghost{background:transparent;border:1px solid var(--line);border-radius:10px;padding:6px 12px;color:var(--dim)}
+  .ghost:hover{color:var(--text);border-color:#35506e}
+
+  main{max-width:1320px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left));display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 360px}
+  @media(max-width:980px){main{grid-template-columns:1fr}}
+  .col{display:grid;gap:16px;align-content:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+  .card h2{margin:0 0 12px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:700}
+
+  /* live */
+  .live{padding:0;overflow:hidden;position:relative;background:#000}
+  .stage{position:relative;aspect-ratio:4/3;background:#05080c;display:grid;place-items:center}
+  .stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+  .hud{position:absolute;left:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+  .tag{font:600 12px var(--mono);padding:4px 9px;border-radius:8px;background:#000a;border:1px solid #ffffff1f;color:#dbe7f3}
+  .tag.live-on{color:#04231a;background:var(--acc);border-color:transparent}
+  .shade{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:#05080ccc;padding:24px;color:var(--dim)}
+  .shade.show{display:grid}
+  .shade b{display:block;color:var(--text);font-size:18px;margin-bottom:6px}
+  .spin{width:26px;height:26px;border:3px solid #2a3b50;border-top-color:var(--acc);border-radius:50%;animation:rot 1s linear infinite;margin:0 auto 12px}
+  @keyframes rot{to{transform:rotate(360deg)}}
+  .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+  .flash.go{animation:fl .5s ease-out}
+  @keyframes fl{0%{opacity:.85}100%{opacity:0}}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;padding:12px;border-top:1px solid var(--line);background:var(--panel)}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:600}
+  .btn:hover{border-color:#35506e}
+  .btn:disabled{opacity:.55;cursor:wait}
+  .btn.primary{background:var(--acc);color:#04231a;border-color:transparent}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn.danger{color:var(--bad)}
+  .btn svg{width:18px;height:18px}
+
+  /* controls */
+  .seg{display:flex;flex-wrap:wrap;gap:6px}
+  .seg button{padding:6px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);font:600 12px var(--mono);color:var(--dim)}
+  .seg button.sel{background:#32e6b01c;border-color:var(--acc);color:var(--acc)}
+  .row{display:grid;grid-template-columns:96px 1fr 44px;gap:10px;align-items:center;margin:10px 0}
+  .row label{color:var(--dim);font-size:13px}
+  .row output{font:600 12px var(--mono);text-align:right;color:var(--text)}
+  .lbl{color:var(--dim);font-size:13px;margin:12px 0 6px}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:5px;border-radius:5px;background:#243448;outline:none;width:100%}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--acc);border:0}
+  input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--acc);border:0}
+  .tg{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .tg button{padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-size:13px;color:var(--dim)}
+  .tg button.sel{border-color:var(--acc);color:var(--acc);background:#32e6b014}
+  .hint{font-size:12px;color:var(--dim);margin-top:8px}
+
+  /* telemetry */
+  .tele{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .tile{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+  .tile small{display:block;color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .tile b{display:block;font:600 15px var(--mono);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* gallery */
+  .gal-head{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+  .gal-head h2{margin:0}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+  .th{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#05080c;border:1px solid var(--line);cursor:pointer;padding:0}
+  .th img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
+  .th:hover img{transform:scale(1.04)}
+  .th span{position:absolute;left:0;right:0;bottom:0;padding:14px 8px 6px;font:11px var(--mono);color:#dbe7f3;background:linear-gradient(transparent,#000c);text-align:left}
+  .empty{color:var(--dim);padding:24px;text-align:center;border:1px dashed var(--line);border-radius:12px}
+  .full{grid-column:1/-1}
+
+  /* lightbox */
+  .lb{position:fixed;inset:0;background:#000e;z-index:50;display:none;flex-direction:column}
+  .lb.show{display:flex}
+  .lb-top{display:flex;gap:8px;align-items:center;padding:12px 16px;flex-wrap:wrap}
+  .lb-top .t{font:13px var(--mono);color:var(--dim);flex:1;min-width:150px}
+  .lb-img{flex:1;min-height:0;display:grid;place-items:center;padding:0 12px 16px}
+  .lb-img img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+  .nav{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:64px;border-radius:12px;border:1px solid #ffffff22;background:#0008;font-size:24px}
+  .nav.l{left:10px}.nav.r{right:10px}
+
+  @media(max-width:560px){
+    header{gap:8px;padding:10px 12px}
+    .brand{letter-spacing:.06em;font-size:14px;gap:7px}.brand svg{width:22px;height:22px}
+    #sigTxt,.flashlink{display:none}
+    .chip{padding:5px 10px}
+    .btn{padding:9px 12px}
+  }
+  .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,40px);background:#1a2636;border:1px solid var(--line);padding:11px 18px;border-radius:12px;
+    opacity:0;transition:.25s;z-index:80;max-width:90vw;box-shadow:0 10px 40px #000a}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.err{border-color:var(--bad)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#32e6b0" stroke-width="2.5"/><circle cx="16" cy="16" r="5" fill="#32e6b0"/></svg>
+    ESP·CAM
+  </div>
+  <div class="sp"></div>
+  <div class="chip" id="chipNet"><span class="dot"></span><span id="netTxt">connecting…</span></div>
+  <div class="chip" id="chipSig" title="Wi-Fi signal"><span class="bars"><i style="height:4px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:13px"></i></span><span id="sigTxt">–</span></div>
+  <a class="ghost flashlink" href="/flash.html" style="text-decoration:none">Flash</a>
+  <button class="ghost" id="logout">Sign out</button>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <div class="col">
+    <section class="card live">
+      <div class="stage" id="stage">
+        <canvas id="cv" width="640" height="480"></canvas>
+        <div class="hud">
+          <span class="tag" id="tagLive">● OFFLINE</span>
+          <span class="tag" id="tagRes">–</span>
+          <span class="tag" id="tagFps">– fps</span>
+          <span class="tag" id="tagAge">– ms</span>
+        </div>
+        <div class="shade show" id="shade"><div><div class="spin"></div><b id="shadeT">Connecting…</b><span id="shadeS"></span></div></div>
+        <div class="flash" id="flash"></div>
+      </div>
+      <div class="bar">
+        <button class="btn primary" id="btnShot">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          <span id="shotTxt">Capture HQ photo</span>
+        </button>
+        <button class="btn" id="btnPause">❚❚ Pause</button>
+        <button class="btn" id="btnSnap" title="Save the current live frame">⬇ Frame</button>
+        <button class="btn" id="btnFull">⛶ Fullscreen</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="gal-head"><h2>Gallery</h2><span class="hint" id="galInfo"></span><div class="sp"></div><button class="ghost" id="galRefresh">Refresh</button></div>
+      <div class="grid" id="grid"></div>
+    </section>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="col">
+    <section class="card">
+      <h2>HQ photo</h2>
+      <div class="lbl" style="margin-top:0">Resolution</div>
+      <div class="seg" id="segPhoto"></div>
+      <div class="row"><label>JPEG quality</label><input type="range" id="pq" min="4" max="20" step="1" value="10"><output id="pqO">10</output></div>
+      <div class="hint">Lower number = better quality and bigger file. 5 MP at 8–12 is about 0.5–1.2 MB. The board takes a few warm-up frames first, so a shot needs 3–8 s.</div>
+    </section>
+
+    <section class="card">
+      <h2>Live stream</h2>
+      <div class="lbl" style="margin-top:0">Resolution</div>
+      <div class="seg" id="segLive"></div>
+      <div class="row"><label>JPEG quality</label><input type="range" id="lq" min="6" max="40" step="1" value="14"><output id="lqO">14</output></div>
+      <div class="row"><label>Max fps</label><input type="range" id="lfps" min="1" max="15" step="1" value="8"><output id="lfpsO">8</output></div>
+      <div class="hint">The stream only runs while this page is open. It is relayed through Vercel, so expect roughly 2–6 fps.</div>
+    </section>
+
+    <section class="card">
+      <h2>Image</h2>
+      <div id="sliders"></div>
+      <div class="tg" id="toggles"></div>
+      <div class="row" id="expRow" style="display:none"><label>Exposure</label><input type="range" id="aecv" min="0" max="1200" step="10" value="300"><output id="aecvO">300</output></div>
+      <div class="tg"><button id="btnReboot">⟳ Reboot board</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Device</h2>
+      <div class="tele" id="tele"></div>
+    </section>
+  </div>
+</main>
+
+<div class="lb" id="lb">
+  <div class="lb-top">
+    <div class="t" id="lbT"></div>
+    <a class="btn" id="lbDl" download>⬇ Download</a>
+    <button class="btn danger" id="lbDel">🗑 Delete</button>
+    <button class="btn" id="lbX">✕ Close</button>
+  </div>
+  <div class="lb-img"><img id="lbImg" alt=""></div>
+  <button class="nav l" id="lbL">‹</button><button class="nav r" id="lbR">›</button>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LIVE_SIZES = ['QVGA', 'VGA', 'SVGA', 'XGA', 'HD'];
+const PHOTO_SIZES = [['HD', '1280×720'], ['UXGA', '1600×1200'], ['FHD', '1920×1080'], ['QXGA', '2048×1536'], ['QSXGA', '2560×1920']];
+
+const S = { online: false, status: null, offset: 0, paused: false, lastId: 0, photos: [], shotBusy: false,
+            photoRes: 'QSXGA', liveRes: 'VGA', synced: false, frames: [], lastFrameAt: 0 };
+
+/* ---------- helpers ---------- */
+let toastT;
+function toast(msg, err) {
+  const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => (t.className = 'toast'), 3200);
+}
+async function api(path, opts) {
+  const r = await fetch(path, { cache: 'no-store', ...opts });
+  if (r.status === 401) { location.replace('/login.html'); throw new Error('auth'); }
+  return r;
+}
+const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const sendCmd = (c) => post('/api/command', c).then((r) => r.json());
+const fmtBytes = (n) => (n > 1e6 ? (n / 1e6).toFixed(2) + ' MB' : Math.round(n / 1e3) + ' KB');
+const fmtUp = (s) => { s = Math.floor(s); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`; };
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+/* ---------- controls ---------- */
+function seg(el, items, get, set) {
+  el.innerHTML = '';
+  for (const it of items) {
+    const [v, label] = Array.isArray(it) ? it : [it, it];
+    const b = document.createElement('button'); b.textContent = label; b.dataset.v = v;
+    b.onclick = () => { set(v); paint(); };
+    el.appendChild(b);
+  }
+  const paint = () => [...el.children].forEach((b) => b.classList.toggle('sel', b.dataset.v === get()));
+  paint(); return paint;
+}
+const paintPhoto = seg($('segPhoto'), PHOTO_SIZES, () => S.photoRes, (v) => (S.photoRes = v));
+const paintLive = seg($('segLive'), LIVE_SIZES, () => S.liveRes, (v) => { S.liveRes = v; sendCmd({ type: 'config', set: { framesize: v } }); });
+
+function bindRange(id, onCommit) {
+  const el = $(id), out = $(id + 'O');
+  el.addEventListener('input', () => (out.textContent = el.value));
+  el.addEventListener('change', () => onCommit && onCommit(Number(el.value)));
+}
+bindRange('pq');
+bindRange('lq', (v) => sendCmd({ type: 'config', set: { quality: v } }));
+bindRange('lfps', (v) => sendCmd({ type: 'config', set: { live_interval: Math.round(1000 / v) } }));
+bindRange('aecv', (v) => sendCmd({ type: 'config', set: { aec_value: v } }));
+
+const SLIDERS = [['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturation', 'Saturation'], ['sharpness', 'Sharpness']];
+for (const [k, label] of SLIDERS) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<label>${label}</label><input type="range" id="s_${k}" min="-2" max="2" step="1" value="0"><output id="s_${k}O">0</output>`;
+  $('sliders').appendChild(d);
+  bindRange('s_' + k, (v) => sendCmd({ type: 'config', set: { [k]: v } }));
+}
+const TOGGLES = [['hmirror', 'Mirror'], ['vflip', 'Flip'], ['awb', 'Auto white balance'], ['aec', 'Auto exposure']];
+const tg = {};
+for (const [k, label] of TOGGLES) {
+  const b = document.createElement('button'); b.textContent = label; tg[k] = k === 'awb' || k === 'aec' ? 1 : 0;
+  b.classList.toggle('sel', !!tg[k]);
+  b.onclick = () => { tg[k] = tg[k] ? 0 : 1; b.classList.toggle('sel', !!tg[k]); $('expRow').style.display = tg.aec ? 'none' : 'grid';
+    sendCmd({ type: 'config', set: { [k]: tg[k] } }); };
+  b.id = 't_' + k; $('toggles').appendChild(b);
+}
+$('btnReboot').onclick = async () => { if (confirm('Reboot the camera board?')) { await sendCmd({ type: 'reboot' }); toast('Reboot sent'); } };
+
+// adopt the board's real settings the first time we hear from it
+function adoptConfig(cfg) {
+  if (!cfg || S.synced) return; S.synced = true;
+  if (cfg.res) { S.liveRes = cfg.res; paintLive(); }
+  const setR = (id, v) => { if (v === undefined) return; $(id).value = v; $(id + 'O').textContent = v; };
+  setR('lq', cfg.q); if (cfg.iv) setR('lfps', Math.max(1, Math.min(15, Math.round(1000 / Math.max(66, cfg.iv)))));
+  for (const [k] of SLIDERS) setR('s_' + k, cfg[k]);
+  setR('aecv', cfg.aecv);
+  for (const [k] of TOGGLES) if (cfg[k] !== undefined) { tg[k] = cfg[k] ? 1 : 0; $('t_' + k).classList.toggle('sel', !!tg[k]); }
+  $('expRow').style.display = tg.aec ? 'none' : 'grid';
+}
+
+/* ---------- status ---------- */
+function bars(rssi) { const n = rssi > -55 ? 4 : rssi > -65 ? 3 : rssi > -75 ? 2 : rssi > -90 ? 1 : 0;
+  document.querySelectorAll('#chipSig .bars i').forEach((i, ix) => i.classList.toggle('on', ix < n)); }
+function tile(k, v) { return `<div class="tile"><small>${k}</small><b title="${v}">${v}</b></div>`; }
+
+function renderStatus(d) {
+  S.offset = d.now - Date.now(); S.online = d.online; S.status = d.status;
+  $('chipNet').classList.toggle('on', d.online);
+  $('netTxt').textContent = d.online ? 'camera online' : (d.seen ? 'camera offline' : 'waiting for camera');
+  const s = d.status || {};
+  if (d.online && s.rssi !== undefined) { $('sigTxt').textContent = s.rssi + ' dBm'; bars(s.rssi); } else { $('sigTxt').textContent = '–'; bars(-999); }
+  adoptConfig(s.cfg);
+  $('tele').innerHTML = [
+    tile('Chip', s.cam ? `ESP32-S3 · ${s.cam}` : '–'), tile('Firmware', s.fw || '–'),
+    tile('Wi-Fi', s.ssid || '–'), tile('IP', s.ip || '–'),
+    tile('Uptime', s.up !== undefined ? fmtUp(s.up) : '–'), tile('Board temp', s.temp ? s.temp.toFixed(1) + ' °C' : '–'),
+    tile('Free RAM', s.heap ? fmtBytes(s.heap) : '–'), tile('Free PSRAM', s.psram ? fmtBytes(s.psram) : '–'),
+    tile('Sent fps', s.fps !== undefined ? s.fps.toFixed(1) : '–'), tile('Last seen', d.seen ? Math.max(0, Math.round((Date.now() + S.offset - d.seen) / 1000)) + ' s ago' : '–'),
+  ].concat(s.err ? [`<div class="tile full" style="border-color:var(--bad)"><small>Board reports</small><b style="white-space:normal;color:var(--bad)">${String(s.err).replace(/[<>&]/g, '')}</b></div>`] : []).join('');
+  updateShade();
+}
+async function statusLoop() {
+  for (;;) {
+    try { renderStatus(await (await api('/api/status')).json()); } catch (e) { if (e.message === 'auth') return; }
+    await sleep(document.hidden ? 8000 : 2000);
+  }
+}
+
+/* ---------- live view ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function updateShade() {
+  const sh = $('shade'), live = S.online && Date.now() - S.lastFrameAt < 4000;
+  $('tagLive').textContent = live ? '● LIVE' : S.online ? '○ WAKING' : '● OFFLINE';
+  $('tagLive').classList.toggle('live-on', live);
+  if (live) { sh.classList.remove('show'); return; }
+  sh.classList.add('show');
+  if (S.online) { $('shadeT').textContent = 'Waking the camera…'; $('shadeS').textContent = 'The board checks in every few seconds while idle.'; }
+  else if (S.status) { $('shadeT').textContent = 'Camera is offline'; $('shadeS').textContent = 'Check power and Wi-Fi. It reconnects by itself.'; }
+  else { $('shadeT').textContent = 'Waiting for the camera'; $('shadeS').textContent = 'Plug in the board and give it ~20 s to join Wi-Fi.'; }
+}
+async function liveLoop() {
+  for (;;) {
+    if (S.paused || document.hidden) { await sleep(400); continue; }
+    try {
+      const r = await api('/api/live?after=' + S.lastId);
+      if (r.status === 200) {
+        const id = r.headers.get('x-frame-id'), ts = Number(r.headers.get('x-frame-ts'));
+        const bmp = await createImageBitmap(await r.blob());
+        if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; $('stage').style.aspectRatio = bmp.width + '/' + bmp.height; }
+        ctx.drawImage(bmp, 0, 0); bmp.close();
+        S.lastId = id; S.lastFrameAt = Date.now(); S.frames.push(Date.now()); S.frames = S.frames.filter((t) => Date.now() - t < 3000);
+        $('tagRes').textContent = cv.width + '×' + cv.height;
+        $('tagAge').textContent = Math.max(0, Date.now() + S.offset - ts) + ' ms';
+        $('tagFps').textContent = (S.frames.length / 3).toFixed(1) + ' fps';
+        updateShade();
+      } else { await sleep(S.online ? 150 : 700); }
+    } catch (e) { if (e.message === 'auth') return; await sleep(1200); }
+  }
+}
+setInterval(updateShade, 1000);
+
+$('btnPause').onclick = () => { S.paused = !S.paused; $('btnPause').textContent = S.paused ? '▶ Resume' : '❚❚ Pause'; };
+$('btnFull').onclick = () => ($('stage').requestFullscreen || $('stage').webkitRequestFullscreen).call($('stage'));
+$('btnSnap').onclick = () => { cv.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+  a.download = 'frame-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jpg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/jpeg', 0.92); };
+
+/* ---------- HQ photo ---------- */
+$('btnShot').onclick = async () => {
+  if (S.shotBusy) return;
+  if (!S.online) { toast('Camera is offline', true); return; }
+  S.shotBusy = true; $('btnShot').disabled = true;
+  const res = S.photoRes, label = PHOTO_SIZES.find((p) => p[0] === res)[1];
+  $('shotTxt').textContent = `Capturing ${label}…`;
+  const before = S.photos[0]?.name;
+  try {
+    await sendCmd({ type: 'photo', res, q: Number($('pq').value) });
+    const t0 = Date.now(); let got = null;
+    while (Date.now() - t0 < 75000 && !got) {
+      await sleep(2000);
+      await loadGallery(true);
+      if (S.photos[0] && S.photos[0].name !== before) got = S.photos[0];
+    }
+    if (got) { $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
+      toast(`Saved ${got.w}×${got.h} · ${fmtBytes(got.size)}`); renderGallery(); }
+    else toast('No photo arrived. Is the board still online?', true);
+  } catch (e) { if (e.message !== 'auth') toast('Could not send the command', true); }
+  S.shotBusy = false; $('btnShot').disabled = false; $('shotTxt').textContent = 'Capture HQ photo';
+};
+
+/* ---------- gallery ---------- */
+const nameInfo = (p) => { const m = /photos\/(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)Z/.exec(p.name);
+  return m ? { d: new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`) } : { d: new Date(p.at) }; };
+const fmtDate = (d) => d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function loadGallery(quiet) {
+  try { S.photos = (await (await api('/api/photos')).json()).photos || []; } catch (e) { if (!quiet) toast('Could not load photos', true); return; }
+  if (!quiet) renderGallery();
+}
+function renderGallery() {
+  const g = $('grid'); g.innerHTML = '';
+  const total = S.photos.reduce((a, p) => a + p.size, 0);
+  $('galInfo').textContent = S.photos.length ? `${S.photos.length} photos · ${fmtBytes(total)}` : '';
+  if (!S.photos.length) { g.innerHTML = '<div class="empty full">No photos yet. Press “Capture HQ photo”.</div>'; return; }
+  S.photos.forEach((p, i) => {
+    const b = document.createElement('button'); b.className = 'th';
+    b.innerHTML = `<img loading="lazy" decoding="async" alt="" src="/api/photo?name=${encodeURIComponent(p.name)}&w=480"><span>${fmtDate(nameInfo(p).d)} · ${p.w}×${p.h}</span>`;
+    b.onclick = () => openLb(i); g.appendChild(b);
+  });
+}
+$('galRefresh').onclick = () => loadGallery();
+
+/* ---------- lightbox ---------- */
+let li = 0;
+function openLb(i) {
+  if (!S.photos.length) return closeLb();
+  li = (i + S.photos.length) % S.photos.length; const p = S.photos[li], q = encodeURIComponent(p.name);
+  $('lbImg').src = `/api/photo?name=${q}&w=1600`; $('lbDl').href = `/api/photo?name=${q}&dl=1`;
+  $('lbT').textContent = `${fmtDate(nameInfo(p).d)} · ${p.w}×${p.h} · ${fmtBytes(p.size)}  (${li + 1}/${S.photos.length})`;
+  $('lb').classList.add('show');
+}
+function closeLb() { $('lb').classList.remove('show'); $('lbImg').src = ''; }
+$('lbX').onclick = closeLb; $('lbL').onclick = () => openLb(li - 1); $('lbR').onclick = () => openLb(li + 1);
+$('lbDel').onclick = async () => {
+  const p = S.photos[li]; if (!p || !confirm('Delete this photo for good?')) return;
+  await api('/api/photo?name=' + encodeURIComponent(p.name), { method: 'DELETE' });
+  S.photos.splice(li, 1); renderGallery(); S.photos.length ? openLb(Math.min(li, S.photos.length - 1)) : closeLb(); toast('Deleted');
+};
+document.addEventListener('keydown', (e) => { if (!$('lb').classList.contains('show')) return;
+  if (e.key === 'Escape') closeLb(); if (e.key === 'ArrowLeft') openLb(li - 1); if (e.key === 'ArrowRight') openLb(li + 1); });
+$('lb').addEventListener('click', (e) => { if (e.target.classList.contains('lb-img')) closeLb(); });
+
+$('logout').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.replace('/login.html'); };
+
+/* ---------- go ---------- */
+loadGallery(); statusLoop(); liveLoop();
+</script>
+</body>
+</html>

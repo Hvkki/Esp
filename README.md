@@ -24,6 +24,7 @@
 | `docs/calc/lv_bridge.py` | детальний розбір LV-моста: провідникові з ітерацією по Tj, ZVS, Miller, мертвий час |
 | `docs/calc/audit.py`, `sim.py`, `audit2.py` | історія аудиту, включно з виправленнями власних помилок |
 | `firmware/` | скелет прошивки ESP-IDF: MCPWM phase-shift + вікна SR + обвідна + апаратний захист |
+| `cam/` | окремий проєкт: дашборд на Vercel + прошивка ESP32-S3/OV5640 камери (live, HQ-фото, галерея), див. `cam/README.md` |
 
 Запуск розрахунків: `python3 docs/calc/verify_all.py` (потрібен лише Python 3, без залежностей).
 

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0f14">
+<title>ESP·CAM — flash firmware</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10.1.1/dist/web/install-button.js?module"></script>
+<style>
+  :root{--bg:#0b0f14;--panel:#121923;--line:#223042;--text:#e6edf5;--dim:#8a9bb0;--acc:#32e6b0}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:24px 16px}
+  .wrap{max-width:640px;margin:0 auto}
+  a{color:var(--acc)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}
+  h1{letter-spacing:.12em;font-size:22px;margin:0 0 4px}
+  h2{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+  p,li{color:#c3cfdc} .dim{color:var(--dim);font-size:14px}
+  code{background:#0d141d;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+  esp-web-install-button button{background:var(--acc);color:#04231a;font:700 16px system-ui;border:0;border-radius:12px;padding:13px 22px;cursor:pointer}
+</style>
+</head>
+<body><div class="wrap">
+  <h1>ESP·CAM</h1>
+  <p class="dim"><a href="/">← back to dashboard</a></p>
+
+  <div class="card">
+    <h2>Flash the board from your browser</h2>
+    <p>Needs <b>Chrome or Edge on a computer</b> (Web Serial). Plug the board into the computer with a USB-C cable (either port), click the button, pick the serial port.</p>
+    <p><esp-web-install-button manifest="/api/fw?f=octal.json"><span slot="unsupported">This browser can't flash over USB. Use Chrome or Edge on a computer.</span></esp-web-install-button></p>
+    <p class="dim">Default build: <b>8 MB octal PSRAM</b> (N16R8 / N8R8), the usual one.</p>
+  </div>
+
+  <div class="card">
+    <h2>If the board reboots over and over afterwards</h2>
+    <p>Then your module has the smaller 2 MB <i>quad</i> PSRAM (N16R2 / N8R2). Flash this build instead:</p>
+    <p><esp-web-install-button manifest="/api/fw?f=quad.json"><span slot="unsupported">Needs Chrome or Edge on a computer.</span></esp-web-install-button></p>
+  </div>
+
+  <div class="card">
+    <h2>After flashing</h2>
+    <ol>
+      <li>The board scans for the Wi-Fi network it was built for (the password is already built in). Turn the hotspot on, and set <b>Band: 2.4 GHz</b> in the hotspot settings. The ESP32 cannot use 5 GHz.</li>
+      <li>Within ~20 s the dashboard shows <i>camera online</i>.</li>
+      <li>No known network for a while? The board opens its own Wi-Fi <code>ESPCAM-SETUP</code> (password <code>espcam-setup</code>). Join it and open <code>192.168.4.1</code> to enter another network.</li>
+    </ol>
+  </div>
+</div>
+<script>fetch('/api/status').then((r) => { if (r.status === 401) location.replace('/login.html'); });</script>
+</body>
+</html>

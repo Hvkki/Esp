@@ -1,0 +1,7 @@
+node_modules
+.vercel
+.env
+.env.*
+*.local
+# prebuilt firmware images contain the Wi-Fi password and device token: never commit them
+fw/*.bin
